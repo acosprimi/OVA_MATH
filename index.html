@@ -1,0 +1,60 @@
+<!doctype html>
+<html lang="es">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover" />
+  <meta name="theme-color" content="#0B1F26" />
+  <title>Sinú Quest — Prueba de viabilidad (Fase 1)</title>
+</head>
+<body>
+  <canvas id="escena" aria-label="Escena 3D de prueba"></canvas>
+
+  <div id="hud">
+    <div id="banner">
+      <strong>Sinú Quest · Prueba de viabilidad</strong>
+      <span id="estado-gl">Iniciando…</span>
+    </div>
+    <div id="botonera">
+      <button id="btn-sonido" type="button">🔈 Sonido</button>
+      <button id="btn-grafica" type="button">📈 Gráfica</button>
+      <button id="btn-guardado" type="button">💾 Guardado</button>
+    </div>
+    <div id="fps" aria-hidden="true"></div>
+  </div>
+
+  <!-- Controles táctiles -->
+  <div id="tactil">
+    <div id="joystick" aria-label="Joystick de movimiento"><div id="joystick-knob"></div></div>
+    <div id="zona-camara" aria-label="Área de cámara"></div>
+    <div id="acciones">
+      <button id="btn-saltar" type="button">Saltar</button>
+      <button id="btn-correr" type="button">Correr</button>
+    </div>
+  </div>
+
+  <!-- Paneles -->
+  <section id="panel-grafica" class="panel" hidden>
+    <header><h2>Registros simulados</h2><button class="cerrar" data-cerrar type="button" aria-label="Cerrar">✕</button></header>
+    <div id="svg-host"></div>
+    <ul id="resultados"></ul>
+  </section>
+
+  <section id="panel-guardado" class="panel" hidden>
+    <header><h2>Guardado de prueba</h2><button class="cerrar" data-cerrar type="button" aria-label="Cerrar">✕</button></header>
+    <p id="guardado-estado"></p>
+    <div class="fila">
+      <button id="btn-guardar" type="button">Guardar</button>
+      <button id="btn-cargar" type="button">Leer</button>
+      <button id="btn-exportar" type="button">Exportar respaldo</button>
+    </div>
+    <textarea id="respaldo" rows="5" spellcheck="false" placeholder="Aquí aparece el respaldo JSON. Pega uno para importarlo."></textarea>
+    <div class="fila">
+      <button id="btn-importar" type="button">Importar pegado</button>
+      <label class="archivo">Importar archivo<input id="archivo" type="file" accept="application/json,.json" /></label>
+    </div>
+    <p id="guardado-resultado" role="status"></p>
+  </section>
+
+  <script type="module" src="/src/main.ts"></script>
+</body>
+</html>

@@ -1,0 +1,40 @@
+:root { --fondo:#0B1F26; --panel:#123B43; --texto:#F0F0E8; --suave:#B9C6C1; --ambar:#E5A84B; --teal:#176C70; }
+* { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+html, body { margin:0; height:100%; overflow:hidden; background:var(--fondo); color:var(--texto);
+  font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; touch-action:none; user-select:none; -webkit-user-select:none; }
+#escena { position:fixed; inset:0; width:100%; height:100%; display:block; }
+#hud { position:fixed; inset:0; pointer-events:none; padding:env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left); }
+#banner { position:absolute; top:8px; left:10px; right:10px; display:flex; flex-direction:column; gap:2px; font-size:13px; text-shadow:0 1px 3px #000; }
+#banner span { color:var(--suave); font-size:12px; }
+#botonera { position:absolute; top:8px; right:10px; display:flex; gap:6px; pointer-events:auto; }
+button, .archivo { font:inherit; font-size:14px; min-height:44px; padding:8px 14px; border-radius:10px; border:1px solid var(--teal);
+  background:rgba(18,59,67,.92); color:var(--texto); cursor:pointer; touch-action:manipulation; }
+button:active, .archivo:active { background:var(--teal); }
+#fps { position:absolute; left:10px; bottom:6px; font-size:11px; color:var(--suave); }
+#tactil { position:fixed; inset:0; pointer-events:none; }
+#joystick { position:absolute; left:calc(24px + env(safe-area-inset-left)); bottom:calc(24px + env(safe-area-inset-bottom)); width:130px; height:130px;
+  border-radius:50%; background:rgba(18,59,67,.45); border:2px solid rgba(185,198,193,.5); pointer-events:auto; touch-action:none; }
+#joystick-knob { position:absolute; left:50%; top:50%; width:56px; height:56px; margin:-28px 0 0 -28px; border-radius:50%; background:rgba(229,168,75,.85); }
+#zona-camara { position:absolute; right:0; top:64px; bottom:0; width:48%; pointer-events:auto; touch-action:none; }
+#acciones { position:absolute; right:calc(18px + env(safe-area-inset-right)); bottom:calc(24px + env(safe-area-inset-bottom)); display:flex; flex-direction:column; gap:10px; pointer-events:auto; }
+#acciones button { min-width:92px; min-height:52px; }
+#acciones button.activo { background:var(--ambar); color:#0B1F26; }
+.panel { position:fixed; z-index:10; left:50%; top:50%; transform:translate(-50%,-50%); width:min(560px, 94vw); max-height:92vh; overflow:auto;
+  background:rgba(11,31,38,.97); border:1px solid var(--teal); border-radius:14px; padding:12px 14px; touch-action:pan-y; user-select:text; -webkit-user-select:text; }
+.panel[hidden] { display:none; }
+.panel header { display:flex; justify-content:space-between; align-items:center; }
+.panel h2 { margin:0; font-size:17px; }
+.cerrar { min-width:44px; padding:4px 10px; }
+#svg-host svg { width:100%; height:auto; display:block; margin-top:8px; background:rgba(18,59,67,.35); border-radius:8px; }
+#resultados { margin:8px 0 0; padding-left:18px; font-size:14px; line-height:1.5; }
+.fila { display:flex; gap:8px; flex-wrap:wrap; margin:8px 0; }
+textarea { width:100%; background:#08161b; color:var(--texto); border:1px solid var(--teal); border-radius:8px; padding:8px; font:12px ui-monospace, Menlo, monospace; }
+.archivo input { display:none; }
+#guardado-estado, #guardado-resultado { font-size:14px; line-height:1.4; margin:8px 0; }
+.ok { color:#8FD6A4; } .mal { color:#F0A08A; }
+@media (orientation:portrait) {
+  #joystick { width:110px; height:110px; }
+  #zona-camara { width:55%; }
+  #botonera button { padding:6px 9px; font-size:13px; }
+  #banner { top:62px; }
+}

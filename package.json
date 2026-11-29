@@ -1,0 +1,32 @@
+{
+  "name": "sinu-quest",
+  "version": "0.0.1",
+  "private": true,
+  "type": "module",
+  "description": "Sinú Quest: El misterio de los siete registros (OVA 3D, HTML autónomo)",
+  "scripts": {
+    "dev": "vite",
+    "typecheck": "tsc --noEmit",
+    "test:math": "tsx --test tests/math.test.ts tests/graph.test.ts",
+    "test:storage": "tsx --test tests/storage.test.ts",
+    "test:standalone": "tsx --test tests/standalone-check.test.ts",
+    "test": "tsx --test tests/*.test.ts",
+    "build": "vite build",
+    "verify:html": "node scripts/check-standalone.mjs dist/index.html",
+    "check": "npm run typecheck && npm test && npm run build && npm run verify:html",
+    "glb:test": "node scripts/make-test-glb.mjs",
+    "verify:offline": "node scripts/offline-run.mjs dist/index.html",
+    "verify:browser": "node scripts/interactive-check.mjs dist/index.html capturas"
+  },
+  "dependencies": {
+    "three": "0.187.0"
+  },
+  "devDependencies": {
+    "@types/node": "26.6.11",
+    "@types/three": "0.187.0",
+    "tsx": "4.23.15",
+    "typescript": "7.0.2",
+    "vite": "8.4.0",
+    "vite-plugin-singlefile": "2.3.4"
+  }
+}
