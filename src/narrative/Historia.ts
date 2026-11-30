@@ -174,7 +174,7 @@ export const PUERTA_DE: Record<string, string> = { puerta_porton: 'porton', puer
 export const CREDITOS = [
   'Sinú Quest · El misterio de los siete registros',
   'Objeto Virtual de Aprendizaje 3D · Interpretación y análisis de datos mediante gráficas (grado décimo)',
-  'Diseño y dirección del proyecto: repositorio OVA_MATH',
+  'Desarrollado por Acosprimi Polo Romero',
   'Motor 3D: Three.js · Lenguaje: TypeScript · Compilación: Vite (HTML único autónomo)',
   'Modelos, texturas, sonidos y música: generados por código para este proyecto (sin recursos de terceros)',
   'Datos matemáticos: serie simulada con fines educativos. No representa mediciones reales del río Sinú ni permite pronósticos hidrológicos.',

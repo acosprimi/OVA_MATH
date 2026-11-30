@@ -23,6 +23,48 @@ export interface Plano {
   llegada: { x: number; y: number; z: number }; salida: { x: number; y: number; z: number };
 }
 
+/* ---------------- Carretera del prólogo (viaje hacia el CES-07) ---------------- */
+/** Puntos de control (x, z) de la carretera, de LEJOS (z alto, arranque del viaje) hacia el CES-07 (z bajo). */
+export const CAMINO_PTS: ReadonlyArray<readonly [number, number]> = [
+  [0, 434], [0, 424], [9, 406], [8, 392], [-4, 378], [-13, 362], [-13, 346], [-2, 332], [12, 318], [17, 302],
+  [9, 288], [-6, 276], [-17, 262], [-18, 246], [-10, 232], [3, 220], [14, 206], [15, 192], [7, 178], [-5, 166],
+  [-14, 152], [-15, 138], [-7, 124], [7, 112], [14, 98], [9, 84], [3, 72], [0, 62], [0, 56],
+];
+/** Ancho de la calzada (m). */
+export const CAMINO_ANCHO = 6.6;
+/** Longitud total de la carretera (m, aproximación por segmentos). */
+export const CAMINO_LONG: number = CAMINO_PTS.slice(1).reduce((a, p, i) => a + Math.hypot(p[0] - CAMINO_PTS[i]![0], p[1] - CAMINO_PTS[i]![1]), 0);
+const CAMINO_ACUM: number[] = (() => { const a = [0]; for (let i = 1; i < CAMINO_PTS.length; i++) a.push(a[i - 1]! + Math.hypot(CAMINO_PTS[i]![0] - CAMINO_PTS[i - 1]![0], CAMINO_PTS[i]![1] - CAMINO_PTS[i - 1]![1])); return a; })();
+/** Punto y tangente (normalizada, hacia el CES-07) de la carretera en la distancia s ∈ [0, CAMINO_LONG]. */
+export function puntoCamino(s: number): { x: number; z: number; tx: number; tz: number } {
+  const t = Math.max(0, Math.min(CAMINO_LONG, s));
+  let i = 1; while (i < CAMINO_ACUM.length - 1 && CAMINO_ACUM[i]! < t) i++;
+  const a = CAMINO_PTS[i - 1]!, b = CAMINO_PTS[i]!, l = Math.max(1e-6, CAMINO_ACUM[i]! - CAMINO_ACUM[i - 1]!), f = (t - CAMINO_ACUM[i - 1]!) / l;
+  const tx = (b[0] - a[0]) / l, tz = (b[1] - a[1]) / l;
+  return { x: a[0] + (b[0] - a[0]) * f, z: a[1] + (b[1] - a[1]) * f, tx, tz };
+}
+/** Distancia aproximada de un punto a la carretera (m). */
+export function distanciaCamino(x: number, z: number): number {
+  let md = 1e9;
+  for (let i = 1; i < CAMINO_PTS.length; i++) {
+    const a = CAMINO_PTS[i - 1]!, b = CAMINO_PTS[i]!, dx = b[0] - a[0], dz = b[1] - a[1], l2 = dx * dx + dz * dz;
+    const f = Math.max(0, Math.min(1, ((x - a[0]) * dx + (z - a[1]) * dz) / l2));
+    md = Math.min(md, Math.hypot(x - (a[0] + dx * f), z - (a[1] + dz * f)));
+  }
+  return md;
+}
+/** Posición y orientación de arranque del vehículo (arcén junto a la calzada, mirando hacia el CES-07). */
+export const VEHICULO_INICIO = (() => {
+  const m = puntoCamino(42.6); // ≈ z 393, tras la primera curva
+  const px = -m.tz, pz = m.tx;
+  return { x: m.x + px * 2.9, z: m.z + pz * 2.9, yaw: Math.atan2(m.tx, m.tz) };
+})();
+/** Zona de estacionamiento frente al portón del CES-07. */
+export const VEHICULO_ESTACIONAR = { x: 10.6, z: 45.2, yaw: 3.14 };
+/** Zonas de la carretera, de lejos a cerca. */
+export const ZONAS_CAMINO = ['sendero', 'carretera', 'camino'] as const;
+export const zonaCaminoDe = (z: number): 'sendero' | 'carretera' | 'camino' => (z > 300 ? 'sendero' : z > 196 ? 'carretera' : 'camino');
+
 interface Abertura { a0: number; a1: number; y0: number; y1: number; puerta?: string; vidrio?: boolean }
 
 export const SPAWN = { x: 0, y: 0, z: 50, yaw: Math.PI };
@@ -82,7 +124,7 @@ export function generarPlano(): Plano {
   suelo('ext', -42, 24, 42, 56, 0);
   muro(-42, 24, -42, 56, 0, 2.6, 'reja', [], 0.3);
   muro(42, 24, 42, 56, 0, 2.6, 'reja', [], 0.3);
-  muro(-42, 56, 42, 56, 0, 2.6, 'reja', [], 0.3);
+  muro(-42, 56, -5, 56, 0, 2.6, 'reja', [], 0.3); muro(5, 56, 42, 56, 0, 2.6, 'reja', [], 0.3); // vano de la carretera
   muro(-42, 24, 42, 24, 0, 7, 'fachada', [
     { a0: -3, a1: 3, y0: 0, y1: 4, puerta: 'porton' },
     { a0: -20, a1: -10, y0: 2.2, y1: 5.6, vidrio: true }, { a0: 10, a1: 20, y0: 2.2, y1: 5.6, vidrio: true },
@@ -92,6 +134,28 @@ export function generarPlano(): Plano {
   bloque(26, 44, 5, 1.2, 0, 1.0, 'hormigon'); bloque(-26, 46, 5, 1.2, 0, 1.0, 'hormigon');
   for (const x of [-14, 14]) { cil(x, 29, 0, 4.5, 0.12, 'metal', true); luz(x, 4.2, 29, AMBAR, 7); }
   luz(0, 5.5, 30, AMBAR, 8, true);
+
+  /* ===================== CARRETERA DEL PRÓLOGO (viaje hacia el CES-07) ===================== */
+  // Suelo pisable: mosaicos de 7 m cada 2,2 m a lo largo del eje (la visual es una cinta continua construida por Mundo).
+  for (let s = 0.4; s < CAMINO_LONG - 0.4; s += 2.2) {
+    const m = puntoCamino(s);
+    zona(zonaCaminoDe(m.z));
+    suelo(`cam${Math.round(s * 10)}`, m.x - 3.5, m.z - 3.5, m.x + 3.5, m.z + 3.5, 0);
+  }
+  // Rocas y postes con colisión (obstáculos básicos para el vehículo; SIEMPRE fuera de la calzada)
+  for (let s = 14; s < CAMINO_LONG - 20; s += 17) {
+    const m = puntoCamino(s + ((Math.round(s) % 34) ? 0 : 6)), lado = (Math.round(s / 17) % 2 ? 1 : -1), px = -m.tz, pz = m.tx;
+    zona(zonaCaminoDe(m.z));
+    const off = 5.4 + ((Math.round(s) % 5) * 0.6);
+    bloque(m.x + px * lado * off, m.z + pz * lado * off, 1.1, 1.1, 0, 0.9 + ((Math.round(s) % 3) * 0.25), 'roca');
+    cil(m.x + px * lado * 4.5, m.z + pz * lado * 4.5, 0, 0.75, 0.07, 'metal', true); // poste guía (delgado)
+  }
+  zona('sendero');
+  { const vi = VEHICULO_INICIO; suelo('berma_vi', vi.x - 4.6, vi.z - 5.2, vi.x + 4.6, vi.z + 5.2, 0); } // berma de arranque (arcén pisable)
+  interactivo('vehiculo_ces', 'sendero', VEHICULO_INICIO.x, 0, VEHICULO_INICIO.z, 3.8, 'Vehículo todoterreno', 'vehiculo');
+  zona('exterior');
+  interactivo('vehiculo_meta', 'exterior', VEHICULO_ESTACIONAR.x, 0, VEHICULO_ESTACIONAR.z, 3.2, 'Zona de estacionamiento', 'objeto');
+  luz(VEHICULO_ESTACIONAR.x, 3.2, VEHICULO_ESTACIONAR.z - 3, TURQ, 4);
 
   /* ===================== VESTÍBULO ===================== */
   zona('vestibulo');
@@ -319,8 +383,11 @@ export function generarPlano(): Plano {
   }
 
   const zonas: ZonaDef[] = [
-    { id: 'exterior', codigo: 'EXT', nombre: 'Acceso exterior', rects: [[-42, 24, 42, 56]], y0: -1, y1: 6, vecinas: ['vestibulo'] },
+    { id: 'exterior', codigo: 'EXT', nombre: 'Acceso exterior', rects: [[-42, 24, 42, 56]], y0: -1, y1: 6, vecinas: ['vestibulo', 'camino'] },
     { id: 'vestibulo', codigo: 'VS', nombre: 'Vestíbulo', rects: [[-7, 12, 7, 24]], y0: -1, y1: 6, vecinas: ['exterior', 'atrio'] },
+    { id: 'camino', codigo: 'C-01', nombre: 'Camino de acceso', rects: [[-30, 52, 30, 196]], y0: -2, y1: 10, vecinas: ['exterior', 'carretera'] },
+    { id: 'carretera', codigo: 'C-02', nombre: 'Carretera Sinú', rects: [[-34, 196, 34, 300]], y0: -2, y1: 10, vecinas: ['camino', 'sendero'] },
+    { id: 'sendero', codigo: 'C-03', nombre: 'Acceso antiguo', rects: [[-30, 300, 30, 436]], y0: -2, y1: 10, vecinas: ['carretera'] },
     { id: 'atrio', codigo: 'A-00', nombre: 'Atrio central', rects: [[-15, -12, 15, 12]], y0: -1, y1: 16, vecinas: ['vestibulo', 'laboratorio', 'nucleo', 'hangar', 'archivo'] },
     { id: 'laboratorio', codigo: 'LB-02', nombre: 'Laboratorio de calibración', rects: [[-10, -27, 10, -12]], y0: -1, y1: 4.4, vecinas: ['atrio'] },
     { id: 'nucleo', codigo: 'NC-07', nombre: 'Núcleo de control', rects: [[-8, -27, 8, -12]], y0: 4.2, y1: 12, vecinas: ['atrio'] },

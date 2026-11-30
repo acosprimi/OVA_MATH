@@ -4,6 +4,7 @@
  * Pausas cortas y planos breves: la historia avanza con ritmo de aventura (el botón «Saltar cinemática» sigue disponible).
  * El giro final (la identidad del protagonista) solo se revela en «revelacion».
  */
+import { VEHICULO_INICIO, VEHICULO_ESTACIONAR } from '../world/Plano';
 export type V3 = [number, number, number];
 export type VozEscena = 'narrador' | 'nodo' | 'sistema' | 'grabacion' | 'mudo';
 export interface Plano3 {
@@ -30,6 +31,23 @@ export interface Plano3 {
 const N = 'Narrador', S = 'Sistema', D = 'NODO-7', G = 'Grabación · su propia voz';
 
 export const ESCENAS: Record<string, Plano3[]> = {
+  /* PRÓLOGO jugable · Escena 1: paisaje de Córdoba (sin revelar al protagonista ni el giro) */
+  prologo1: [
+    { dur: 4, from: [0, 2, 436], to: [0, 2, 436], look: [0, 2, 436], negro: [1, 0], texto: 'PRÓLOGO\nCARRETERA SINÚ · CÓRDOBA, COLOMBIA\n22:47', quien: 'Sistema', voz: 'sistema', plano: 'general', musica: 'misterio' },
+    { dur: 7, from: [26, 30, 456], to: [4, 19, 430], look: [-8, 1, 402], look2: [-30, 0.5, 380], texto: 'Al sur del Sinú, entre palmas, ciénagas y potreros, una carretera recta recuerda otra época: la de los proyectos que prometían futuro.', quien: N, voz: 'narrador', plano: 'cenital', pausa: 0.3, rotulo: 'Carretera Sinú · tramo sur', fov: [64, 56] },
+    { dur: 6, from: [-8, 2.4, 424], to: [4, 1.9, 400], look: [0, 1.4, 384], texto: 'La lluvia no ha cesado en toda la semana. El asfalto brilla, y a los lados las matas se mecen como si algo avanzara entre ellas.', quien: N, voz: 'narrador', plano: 'seguimiento', sfx: 'paso', fov: [58, 50] },
+    { dur: 6.5, from: [10, 5.2, 172], to: [-4, 6.4, 150], look: [0, 6, 28], look2: [0, 9, 24], texto: 'Al final del camino, iluminado por la luna entre la vegetación, el Centro Experimental Sinú permanece detenido en el tiempo: luces de emergencia, rejas y silencio.', quien: N, voz: 'narrador', plano: 'general', rotulo: 'CES-07 · a lo lejos', fov: [56, 46], musica: 'tension' },
+    { dur: 5.5, from: [VEHICULO_INICIO.x + 5.4, 1.5, VEHICULO_INICIO.z + 3], to: [VEHICULO_INICIO.x + 3.2, 1.45, VEHICULO_INICIO.z + 1.1], look: [VEHICULO_INICIO.x, 1, VEHICULO_INICIO.z], texto: 'Junto al arcén, un todoterreno abandonado espera con los faros encendidos. Nadie lo condujo hasta aquí… o eso parece.', quien: N, voz: 'narrador', accion: 'vehiculo_aparece', plano: 'medio', pausa: 0.4, sfx: 'maq', rotulo: 'Vehículo todoterreno · SINÚ-07', fov: [48, 40] },
+    { dur: 3.5, from: [VEHICULO_INICIO.x + 2.5, 1.1, VEHICULO_INICIO.z + 1.7], to: [VEHICULO_INICIO.x + 2.2, 1.05, VEHICULO_INICIO.z + 1.3], look: [VEHICULO_INICIO.x - 0.1, 0.75, VEHICULO_INICIO.z - 0.1], texto: '[ Los faros parpadean dos veces, como una invitación. ]', quien: 'Ambiente', voz: 'mudo', plano: 'detalle', sfx: 'notificar' },
+  ],
+
+  /* PRÓLOGO jugable · Escena 4: llegada al CES-07 (estacionar, bajar, el asistente indica la entrada) */
+  prologo2: [
+    { dur: 6, from: [16, 5.2, 68], to: [9, 3.6, 58], look: [0, 6, 24], look2: [0, 7, 20], texto: 'El complejo surge entre la vegetación: torres de laboratorio, la cúpula del hangar y un portón que ya conoce su credencial.', quien: N, voz: 'narrador', plano: 'general', musica: 'tension', rotulo: 'CES-07 · acceso principal', fov: [62, 52] },
+    { dur: 5, from: [VEHICULO_ESTACIONAR.x + 3, 1.7, VEHICULO_ESTACIONAR.z + 3.4], to: [VEHICULO_ESTACIONAR.x + 1.6, 1.5, VEHICULO_ESTACIONAR.z + 2.2], look: [VEHICULO_ESTACIONAR.x + 1.75, 1.2, VEHICULO_ESTACIONAR.z - 0.6], texto: 'Usted estaciona y baja del vehículo. La lluvia golpea el asfalto de la explanada y el portón responde con un zumbido estático.', quien: N, voz: 'narrador', accion: 'prota_baja_vehiculo', plano: 'seguimiento', pausa: 0.3, sfx: 'puerta', fov: [54, 46] },
+    { dur: 5.5, from: [VEHICULO_ESTACIONAR.x - 0.8, 1.9, VEHICULO_ESTACIONAR.z - 0.6], to: [VEHICULO_ESTACIONAR.x - 0.2, 1.6, VEHICULO_ESTACIONAR.z - 1.8], look: [6, 2.4, 33], texto: 'Puede dejarme aquí: ya no hago distinción entre vehículo y credencial. El portón los está esperando a los dos.', quien: D, voz: 'nodo', plano: 'medio', rotulo: 'NODO-7 · asistente de archivo', sfx: 'notificar', musica: 'esperanza' },
+    { dur: 5, from: [4.4, 2.4, 33], to: [1.6, 2.1, 28.6], look: [0, 3.4, 24], texto: 'La entrada principal. La señal que los despertó proviene de ahí… de algo que quedó suspendido a la espera de una comprobación.', quien: N, voz: 'narrador', plano: 'contrapicado', fov: [58, 64] },
+  ],
   /* Introducción y llegada al CES-07 */
   intro: [
     { dur: 4, from: [0, 3.2, 48], to: [0, 3.4, 44.5], look: [0, 4, 24], texto: 'SEÑAL RECIBIDA\nCES-07 · CENTRO EXPERIMENTAL SINÚ\nESTADO DEL ARCHIVO: SUSPENDIDO', quien: S, voz: 'sistema', negro: [1, 0], plano: 'general', musica: 'misterio', fov: [62, 56] },
@@ -102,7 +120,7 @@ export const ESCENAS: Record<string, Plano3[]> = {
 
 /** Nombres legibles para el selector de cinemáticas del modo de pruebas. */
 export const NOMBRES_ESCENA: Record<string, string> = {
-  intro: 'Introducción y llegada al CES-07', nodo: 'Primera entrada al atrio', circuito: 'Presentación del circuito (antes del carrito)',
+  prologo1: 'Prólogo · Carretera Sinú (paisaje)', prologo2: 'Prólogo · Llegada al CES-07', intro: 'Introducción y llegada al CES-07', nodo: 'Primera entrada al atrio', circuito: 'Presentación del circuito (antes del carrito)',
   cap1: 'Transición · Capítulo 1', cap2: 'Transición · Capítulo 2', cap3: 'Transición · Capítulo 3', cap4: 'Transición · Capítulo 4', cap5: 'Transición · Capítulo 5',
   hangar: 'Activación del circuito', revelacion: 'Revelación', epilogo: 'Epílogo',
 };

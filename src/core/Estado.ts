@@ -14,6 +14,7 @@ export interface Ajustes {
   /** Canales de audio independientes. */ audio: Record<CanalAudio, { vol: number; mute: boolean }>;
   /** Asistente de voz contextual (independiente de NODO-7). */ vozAsistente: boolean; recordatorios: boolean;
   /** Teclados propios: auto (solo táctil) · siempre · nativo (accesibilidad, a petición expresa). */ teclado: 'auto' | 'siempre' | 'nativo';
+  /** Modo de control: auto (detecta por eventos reales) · teclado y ratón (oculta controles táctiles) · táctil. */ controles: 'auto' | 'teclado' | 'tactil';
 }
 export type CanalAudio = 'narrador' | 'asistente' | 'musica' | 'ambiente' | 'efectos' | 'maquinaria';
 export const CANALES_AUDIO: CanalAudio[] = ['narrador', 'asistente', 'musica', 'ambiente', 'efectos', 'maquinaria'];
@@ -31,7 +32,7 @@ export interface Progreso {
 export const AJUSTES_BASE: Ajustes = {
   calidad: 'media', sensCamara: 1, sensJoystick: 1, tamBotones: 1, musica: true, efectos: true, subtitulos: true,
   movReducido: false, contraste: false, textoGrande: false, nodoAyuda: false, camaraPrimeraPersona: false, guiaNavegacion: true, zurdo: false, vibracion: true, volumen: 0.8,
-  grafico: grafico('media'), audio: audioBase(), vozAsistente: true, recordatorios: true, teclado: 'auto',
+  grafico: grafico('media'), audio: audioBase(), vozAsistente: true, recordatorios: true, teclado: 'auto', controles: 'auto',
 };
 /** Ajustes nuevos y SIN referencias compartidas con AJUSTES_BASE (audio/gráfico son objetos anidados). */
 export const ajustesBase = (): Ajustes => clon(AJUSTES_BASE);

@@ -46,14 +46,27 @@ try {
     for (const c of ['musica', 'ambiente', 'efectos', 'maquinaria'] as const) audio.canal(c, aj.audio[c].vol, aj.audio[c].mute);
     for (const c of ['narrador', 'asistente'] as const) voces.fijar(c, aj.audio[c].vol, aj.audio[c].mute);
   };
-  let juego: Juego | null = null, arrancando = false;
+  let juego: Juego | null = null, arrancando = false, pendiente: 'nueva' | 'continuar' | null = null;
   const volverAlMenu = () => { ui.menuPrincipal(true); };
   /**
-   * El mundo 3D se crea SOLO bajo demanda (Jugar/Continuar). El menú, el modo 2D, los contenidos, la bitácora y la configuración
-   * funcionan sin inicializar Three.js, WebGL, modelos, texturas ni el mundo. La pantalla completa ya se pidió dentro del gesto.
+   * Menú con fondo 3D cinematográfico: crea el mundo SOLO con las tres zonas ligeras del núcleo (exterior, vestíbulo,
+   * atrio) — nunca toda la instalación. Si WebGL falla o tarda, el menú estático CSS sigue funcionando con todo disponible.
+   */
+  const arrancarMenu3D = async (): Promise<void> => {
+    if (juego || arrancando) return; arrancando = true;
+    try {
+      juego = new Juego(canvas, shell);
+      await juego.iniciar(); listo = true; document.body.classList.add('mundo3d');
+    } catch (e) { console.error(e); juego = null; /* sin WebGL: el menú estático y el modo 2D siguen disponibles */ }
+    finally { arrancando = false; const p = pendiente; pendiente = null; if (p) void arrancar3D(p); }
+  };
+  /**
+   * El mundo 3D completo se prepara al pulsar Jugar/Continuar (dentro del gesto: ya se pidió la pantalla completa).
+   * El modo 2D, los contenidos, la bitácora y la configuración funcionan sin Three.js.
    */
   const arrancar3D = async (inicio: 'nueva' | 'continuar') => {
-    if (arrancando) return; arrancando = true;
+    if (arrancando) { pendiente = inicio; ui.els.menu!.hidden = true; ui.mostrarCarga('Preparando el mundo 3D…'); return; }
+    arrancando = true;
     ui.els.menu!.hidden = true; ui.mostrarCarga('Preparando el mundo 3D…');
     const vig = window.setTimeout(() => {
       const c = document.querySelector('#carga .carga-cont'); if (!c || listo) return;
@@ -84,6 +97,7 @@ try {
   const shell = { estado, ui, audio, plano, hub, voces, controles, delegar: (a: AccionesUI) => { destino = a; } };
   destino = base(); ui.aplicarAjustesVisuales(estado.p.ajustes);
   ui.ocultarCarga(); ui.menuPrincipal(true);
+  void arrancarMenu3D(); // fondo 3D del menú (solo exterior+vestíbulo+atrio); sin WebGL queda el menú estático
   window.addEventListener('unhandledrejection', (ev) => { console.error(ev.reason); });
   window.addEventListener('error', (ev) => { console.error(ev.error ?? ev.message); });
 } catch (e) { falloFatal(e); }
