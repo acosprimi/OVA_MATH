@@ -5,9 +5,10 @@ import { AudioFx } from './engine/AudioFx';
 import { Input } from './characters/Input';
 import { Protagonista } from './characters/Protagonista';
 import { Nodo7 } from './characters/Nodo7';
-import { generarPlano, zonaDe, type Interactivo, type Plano } from './world/Plano';
+import { generarPlano, zonaDe, puntoCamino, CAMINO_LONG, VEHICULO_INICIO, VEHICULO_ESTACIONAR, ZONAS_CAMINO, type Interactivo, type Plano } from './world/Plano';
 import { Colisiones } from './world/Colisiones';
 import { Mundo, type EstadoBaliza } from './world/Mundo';
+import { Vehiculo } from './world/Vehiculo';
 import { crearRiel } from './coaster/Circuito';
 import { ControlCarrito, type ModoCarrito } from './coaster/Control';
 import { CarritoMesh } from './coaster/CarritoMesh';
@@ -34,7 +35,7 @@ import type { Controles } from './interface/Controles';
 import { NOMBRES_ESCENA } from './narrative/Escenas';
 import { AYUDA_NODO, ESCENAS, PUERTAS, PUERTA_DE, objetivoActual, type Plano3 } from './narrative/Historia';
 
-type Modo = 'carga' | 'menu' | 'cine' | 'explorar' | 'panel' | 'recorrido';
+type Modo = 'carga' | 'menu' | 'cine' | 'explorar' | 'panel' | 'recorrido' | 'conduccion';
 const v3 = (a: [number, number, number]) => new THREE.Vector3(a[0], a[1], a[2]);
 const ss = (t: number) => t * t * (3 - 2 * t);
 
@@ -54,7 +55,7 @@ export class Juego {
   readonly estado: Estado; readonly audio: AudioFx; readonly input: Input; readonly ui: UI; readonly bit: Bitacora;
   readonly plano: Plano; readonly col: Colisiones; readonly mundo: Mundo;
   readonly riel = crearRiel(); readonly control: ControlCarrito; readonly carrito = new CarritoMesh();
-  readonly prota = new Protagonista(); readonly nodo = new Nodo7();
+  readonly prota = new Protagonista(); readonly nodo = new Nodo7(); readonly vehiculo: Vehiculo;
   private modo: Modo = 'carga';
   private pos = { x: 0, y: 0, z: 50 }; private yaw = Math.PI; private camYaw = 0; private camPitch = 0.28; private vy = 0; private suelo = true; private tAire = 0; private aterrizando = 0;
   private t = 0; private zonaId: string | null = null; private tZona = 0; private tPos = 0; private tBal = 0; private tPaso = 0;
@@ -65,8 +66,12 @@ export class Juego {
   private puertaAbierta = new Set<string>();
   private camPos = new THREE.Vector3(); private camLook = new THREE.Vector3();
   private ride = { camara: 'tercera' as 'primera' | 'tercera', modo: 'guiado' as ModoCarrito, ultimaGraf: -1, fin: false, ico: '', ultQuiz: -1 };
+  private cond = { camara: 'tercera' as 'primera' | 'tercera', pausa: false, fin: false, ico: '', tAtasco: 0, camYaw: 0 };
+  /** Estado del prólogo jugable: pendiente → escena1 (paisaje) → acercarse → conducción → llegada. */
+  private prologo: 'pendiente' | 'viaje' | 'acercarse' | 'conducir' | 'listo' = 'pendiente';
   private fpsAcc = 0; private fpsN = 0; private fpsT = 0; private autoBajada = 0;
   private tactil = false; private listo = false; private ctx!: CtxAsistente;
+  private inputReal: 'teclado' | 'tactil' | null = null;
   private interAct: Interactivo | null = null;
   private rielMesh!: RielMesh;
   private hub: Hub2D; private nav!: Navegador; private guia!: LineaGuia;
@@ -80,6 +85,10 @@ export class Juego {
   constructor(readonly canvas: HTMLCanvasElement, shell: Shell) {
     this.estado = shell.estado; this.ui = shell.ui; this.audio = shell.audio; this.plano = shell.plano; this.hub = shell.hub; this.voces = shell.voces; this.shellCtrl = shell.controles;
     this.tactil = window.matchMedia?.('(pointer: coarse)').matches || navigator.maxTouchPoints > 0; document.body.classList.toggle('tactil', this.tactil);
+    // Detección por eventos reales (portátiles táctiles, móvil con teclado externo): el primer gesto decide el modo
+    // efectivo mientras el ajuste sea «auto» (Configuración → Controles permite fijarlo a mano).
+    window.addEventListener('keydown', () => this.detectarControles('teclado'), { passive: true });
+    window.addEventListener('pointerdown', (ev) => { const pt = (ev as PointerEvent).pointerType; this.detectarControles(pt === 'touch' ? 'tactil' : 'teclado'); }, { passive: true });
     // Primera vez en un celular: modo gráfico optimizado por defecto (se puede subir en Configuración)
     if (this.tactil && !this.estado.p.iniciado && !this.estado.store.load()) { this.estado.p.ajustes.calidad = 'baja'; this.estado.p.ajustes.grafico = grafico('baja'); }
     this.renderer = new THREE.WebGLRenderer({ canvas, antialias: this.estado.p.ajustes.calidad === 'alta', powerPreference: 'high-performance', failIfMajorPerformanceCaveat: false });
@@ -108,6 +117,7 @@ export class Juego {
     this.prota.grupo.visible = false; this.scene.add(this.prota.grupo);
     this.nodo.colocar(3, 1.5, 1.4); this.scene.add(this.nodo.grupo); this.nodo.setEstado('apagado');
     this.carrito.grupo.visible = false; this.scene.add(this.carrito.grupo);
+    this.vehiculo = new Vehiculo(); this.vehiculo.grupo.visible = false; this.scene.add(this.vehiculo.grupo);
     this.bindUI();
     window.addEventListener('resize', () => this.resize()); this.resize();
     (window as unknown as { __sinu: unknown }).__sinu = { estado: this.estado, juego: this, act: A };
@@ -167,7 +177,7 @@ export class Juego {
     // El plano lejano de la cámara NO es la visibilidad: esa la gestiona Mundo (radio de habitaciones cargadas)
     this.camera.far = pf.far; this.camera.updateProjectionMatrix();
     this.renderer.shadowMap.type = g.sombras === 'alta' ? THREE.PCFSoftShadowMap : THREE.PCFShadowMap;
-    this.resize(); this.mundo.setCalidad(aj.calidad); this.mundo.aplicarGrafico(g, aj.calidad, pf.densidad); this.ui.aplicarAjustesVisuales(aj); this.audio.ajustes(aj.musica, aj.efectos, aj.volumen); this.guia.fijarActiva(aj.guiaNavegacion);
+    this.resize(); this.mundo.setCalidad(aj.calidad); this.mundo.aplicarGrafico(g, aj.calidad, pf.densidad); this.ui.aplicarAjustesVisuales(aj); this.audio.ajustes(aj.musica, aj.efectos, aj.volumen); this.guia.fijarActiva(aj.guiaNavegacion); this.aplicarControles();
     const au = aj.audio; for (const c of ['musica', 'ambiente', 'efectos', 'maquinaria'] as const) this.audio.canal(c, au[c].vol, au[c].mute);
     for (const c of ['narrador', 'asistente'] as const) this.voces.fijar(c, au[c].vol, au[c].mute);
     this.shellCtrl?.refrescar();
@@ -178,6 +188,27 @@ export class Juego {
   private abre(id: string): boolean { return this.desbloqueoTotal || PUERTAS[id]!.abre(this.estado); }
   /** Contexto para el asistente de voz: posición y orientación reales. */
   private ctxVoz(): CtxVoz { return { modo: this.modo, zonaId: this.zonaId, pos: { x: this.pos.x, y: this.pos.y, z: this.pos.z, camYaw: this.camYaw }, guia: this.guia }; }
+
+  /** Detección de controles por eventos reales: solo aplica si el ajuste está en «auto». */
+  private detectarControles(tipo: 'teclado' | 'tactil'): void {
+    if (this.estado.p.ajustes.controles !== 'auto' || this.inputReal === tipo) return;
+    this.inputReal = tipo;
+    if ((tipo === 'tactil') !== this.tactil) {
+      this.aplicarControles();
+      if (this.modo === 'explorar' || this.modo === 'conduccion') this.ui.toast(tipo === 'tactil' ? 'Controles táctiles activados.' : 'Controles de teclado y ratón: joystick oculto.', 2600);
+    }
+  }
+  /** Resuelve el modo de control efectivo (ajuste o detección) y actualiza la interfaz SIN reiniciar la partida. */
+  private aplicarControles(): void {
+    const pref = this.estado.p.ajustes.controles;
+    const guess = window.matchMedia?.('(pointer: coarse)').matches || navigator.maxTouchPoints > 0 ? 'tactil' : 'teclado';
+    const eff = pref === 'auto' ? (this.inputReal ?? guess) : pref;
+    this.tactil = eff === 'tactil';
+    document.body.classList.toggle('tactil', this.tactil);
+    if (this.modo === 'explorar' || this.modo === 'conduccion') this.ui.mostrarTactil(this.tactil);
+    this.ui.aplicarAjustesVisuales(this.estado.p.ajustes);
+    this.shellCtrl?.refrescar();
+  }
   private preguntarAyuda(): void { this.av.repetir(this.ctxVoz()); }
 
   /** Sincroniza puertas, balizas, energía, tablero y objetivos con el progreso. */
@@ -235,12 +266,195 @@ export class Juego {
     this.estado.reiniciar(); this.estado.p.iniciado = true; this.puertaAbierta.clear(); this.col.abiertas.clear(); this.av.reiniciar(); this.voces.cancelar();
     this.pos = { x: 0, y: 0, z: 50 }; this.yaw = Math.PI; this.camYaw = 0; this.prota.grupo.visible = false;
     this.sincronizarMundo(); this.ui.aplicarAjustesVisuales(this.estado.p.ajustes);
+    if (this.estado.flag('intro')) { await this.escena('intro'); this.terminarPrologo(); return; }
+    // PRÓLOGO: Escena 1 (paisaje) → Escena 2 (acercarse al todoterreno) → Escena 3 (conducción)
+    // → Escena 4 (llegada) → Escena 5 (conexión con la historia: la «intro» existente). El flujo continúa por eventos.
+    await this.escena('prologo1');
+    this.prepararAcercamiento();
+  }
+
+  /* ---------------- Prólogo jugable: viaje por la carretera Sinú ---------------- */
+  /** Escena 2: a pie junto al vehículo (tutorial de movimiento con el asistente y línea guía). */
+  private prepararAcercamiento(): void {
+    this.prologo = 'acercarse';
+    const vi = VEHICULO_INICIO;
+    if (this.prota.grupo.parent !== this.scene) { this.vehiculo.grupo.remove(this.prota.grupo); this.scene.add(this.prota.grupo); }
+    this.prota.grupo.visible = false; this.vehiculo.grupo.visible = false; this.carrito.grupo.visible = false;
+    this.mundo.restaurarZonas(); this.mundo.mostrar('sendero'); this.zonaId = 'sendero'; this.audio.setZona('exterior');
+    this.vehiculo.colocar(vi.x, vi.z, vi.yaw); this.vehiculo.grupo.visible = true; this.vehiculo.setFocos(this.estado.p.ajustes.calidad !== 'baja');
+    const px = vi.x - 4.4, pz = vi.z - 1.6;
+    this.ponerProta(px, 0, pz, Math.atan2(vi.x - px, vi.z - pz)); this.zonaId = 'sendero'; this.tZona = 0;
+    this.entrarExploracion();
+    this.guia.fijarDestino({ x: vi.x - 1.6, y: 0.3, z: vi.z - 0.4, nombre: 'Vehículo todoterreno', r: 2.6 });
+    this.ui.setObjetivo('Acércate al todoterreno abandonado', 'C-03 · Acceso antiguo');
+    void this.voces.decirAsistente('Aquí está… el todoterreno del que le hablé. Acérquese: la puerta sigue abierta y el motor conserva carga. Yo lo guiaré durante el trayecto.', { quien: 'NODO-7' });
+    this.ui.toast(this.tactil ? 'Usa el joystick para caminar · Acércate al vehículo y pulsa «Entrar»' : 'Camina con WASD/flechas · Acércate al vehículo y pulsa E', 7000);
+  }
+
+  /** Se sube al vehículo: comienzo de la Escena 3 (conducción). */
+  private subirVehiculo(): void {
+    this.prologo = 'conducir'; this.cond.fin = false; this.cond.pausa = false; this.cond.ico = '⏸'; this.cond.camYaw = 0;
+    this.audio.clic(); this.voces.cancelar('asistente');
+    this.modo = 'conduccion'; this.input.activo = true; this.input.limpiarPulsos(); this.input.reiniciarCorrer();
+    // la protagonista se sienta al volante (grupo unido al vehículo: se mueve con él)
+    this.prota.grupo.visible = true; this.vehiculo.grupo.add(this.prota.grupo);
+    this.prota.grupo.position.set(-0.44, 0.42, 0.28); this.prota.grupo.rotation.set(0, Math.PI, 0);
+    this.prota.reproducir('sit', 0.15); setTimeout(() => { if (this.modo === 'conduccion') this.prota.reproducir('drive', 0.3); }, 650);
+    // HUD de conducción (reutiliza el HUD del recorrido) y mandos específicos
+    this.ui.mostrarHud(false); this.ui.mostrarTactil(this.tactil); this.ui.mostrarRide(true); this.ui.rideQuizOcultar();
+    const e = this.ui.els; e.rManual!.style.display = this.tactil ? '' : 'none'; e.rRep!.style.display = 'none'; e.rSalir!.textContent = '🚪 Bajar'; e.rPausa!.textContent = '⏸'; e.rGraf!.innerHTML = '';
+    e.rPausa!.onclick = () => { this.cond.pausa = !this.cond.pausa; this.audio.clic(); e.rPausa!.textContent = this.cond.pausa ? '▶' : '⏸'; this.audio.rumble(this.cond.pausa ? 0 : Math.abs(this.vehiculo.vel) * 0.05); };
+    e.rCam!.onclick = () => this.cambiarCamaraVehiculo(); e.rSalir!.onclick = () => this.salirConduccion(false);
+    this.pos = { x: this.vehiculo.x, y: 0, z: this.vehiculo.z }; this.camYaw = this.vehiculo.yaw + Math.PI;
+    this.camPos.copy(this.camera.position); this.camLook.set(this.vehiculo.x, 1.15, this.vehiculo.z);
+    this.audio.setZona('exterior');
+    this.guia.fijarDestino({ x: VEHICULO_ESTACIONAR.x, y: 0.3, z: VEHICULO_ESTACIONAR.z, nombre: 'Estacionamiento del CES-07', r: 2.4 });
+    this.ui.setObjetivo('Conduce hasta el estacionamiento del CES-07', 'C-01 · Camino de acceso');
+    this.ui.setPrompt(null); this.vehiculo.sincronizar();
+    const tactil = this.tactil;
+    void this.voces.decirAsistente('Motor encendido. Conduce con calma: acelere y gire despacio; la carretera está mojada. Siga la línea ámbar del centro hasta el estacionamiento del CES-07.', { quien: 'NODO-7' });
+    this.ui.toast(tactil ? 'Acelera con ⚡ · Frena con ■ · Gira con el joystick · Cambia de cámara con el botón' : 'Acelera con W · Frena/reversa con S · Gira con A/D · Cámara con C · Baja con E', 8000);
+  }
+
+  private cambiarCamaraVehiculo(): void { this.cond.camara = this.cond.camara === 'primera' ? 'tercera' : 'primera'; this.audio.clic(); this.ui.toast(this.cond.camara === 'primera' ? 'Cámara: primera persona' : 'Cámara: tercera persona', 1600); }
+
+  /** Escena 3: controlador cinemático sencillo (sin físicas pesadas): aceleración, freno, reversa y giro con colisiones AABB. */
+  private actualizarConduccion(dt: number): void {
+    const v = this.vehiculo, inp = this.input; inp.actualizar();
+    if (inp.pulso('pausa')) { this.pausar(); return; }
+    if (inp.pulso('camara')) this.cambiarCamaraVehiculo();
+    const aj = this.estado.p.ajustes;
+    const cam = inp.consumirCamara();
+    this.cond.camYaw += cam.yaw * aj.sensCamara;
+    this.camPitchVeh = Math.max(-0.45, Math.min(0.55, this.camPitchVeh + cam.pitch * aj.sensCamara * 0.8));
+    const girar = -Math.max(-1, Math.min(1, inp.moveX));
+    const acel = !this.cond.pausa && inp.acelerar, freno = !this.cond.pausa && inp.frenar;
+    if (!this.cond.pausa) {
+      // longitudinal: par motor, freno, reversa y arrastre
+      let a = 0;
+      if (acel) a += v.vel < 1.5 ? 5.6 : 4.1;
+      else if (freno) a += v.vel > 0.5 ? -11.5 : -3.2;
+      else a -= v.vel * 0.55;
+      v.vel = Math.max(-4.2, Math.min(13.5, v.vel + a * dt));
+      if (Math.abs(v.vel) < 0.04 && !acel && !freno) v.vel = 0;
+      // giro proporcional a la velocidad (la dirección responde menos a alta velocidad)
+      v.steer += (girar - v.steer) * Math.min(1, dt * 9);
+      const factor = Math.min(1, Math.abs(v.vel) / 3.2) * Math.sign(v.vel);
+      v.yaw += v.steer * 1.15 * factor * dt;
+      // integración con colisiones (subpasos): si choca, rebota suavemente y frena
+      const paso = v.vel * dt, pasos = Math.max(1, Math.ceil(Math.abs(paso) / 0.55));
+      const hx = Math.sin(v.yaw), hz = Math.cos(v.yaw);
+      const p = { x: v.x, y: 0, z: v.z };
+      for (let i = 0; i < pasos; i++) this.col.mover(p, (hx * paso) / pasos, (hz * paso) / pasos, v.radio);
+      const real = Math.hypot(p.x - v.x, p.z - v.z) / Math.max(dt, 1e-4);
+      if (real < Math.abs(v.vel) * 0.45 && Math.abs(v.vel) > 1) { v.vel *= -0.18; this.audio.maq(70, 55, 0.5, 0.12); }
+      else if (real < Math.abs(v.vel) * 0.45) v.vel = 0;
+      v.x = p.x; v.z = p.z;
+      // cabeceo y balanceo visuales suaves
+      const pitchT = acel ? -0.018 : freno && v.vel > 1 ? 0.026 : 0;
+      v.pitch += (pitchT - v.pitch) * Math.min(1, dt * 6);
+      v.roll += (-v.steer * Math.min(1, Math.abs(v.vel) / 9) * 0.05 - v.roll) * Math.min(1, dt * 5);
+      // recuperación si queda atascado contra una roca (2,6 s con acelerador pisado)
+      this.cond.tAtasco = Math.abs(v.vel) < 0.3 && (acel || freno) ? this.cond.tAtasco + dt : 0;
+      if (this.cond.tAtasco > 2.6) { this.cond.tAtasco = 0; if (this.rescateVehiculo()) this.ui.toast('Maniobra de recuperación: volvió a la carretera.', 3000); }
+    }
+    v.sincronizar();
+    this.pos = { x: v.x, y: 0, z: v.z };
+    this.audio.rumble(this.cond.pausa ? 0 : Math.min(1, Math.abs(v.vel) / 13.5) * 0.85);
+    // zona actual (sin fundidos: la carretera es continua)
+    this.tZona -= dt; if (this.tZona <= 0) { this.tZona = 0.35; const id = zonaDe(this.plano, v.x, 0.3, v.z)?.id ?? null; if (id && id !== this.zonaId) { this.zonaId = id; this.mundo.mostrar(id); } }
+    this.prota.actualizar(dt); this.nodo.actualizar(dt, null, null);
+    // cámara
+    if (this.cond.camara === 'primera') {
+      const ojo = v.puntoLocal(-0.42, 0.28);
+      const dir = v.yaw + this.cond.camYaw;
+      this.camPos.lerp(new THREE.Vector3(ojo.x, 1.42, ojo.z), 1 - Math.exp(-30 * dt));
+      this.camera.position.copy(this.camPos);
+      this.camera.lookAt(this.camPos.x + Math.sin(dir) * 10, 1.42 - Math.sin(this.camPitchVeh) * 10, this.camPos.z + Math.cos(dir) * 10);
+    } else {
+      const ang = v.yaw + Math.PI + this.cond.camYaw;
+      const des = new THREE.Vector3(v.x + Math.sin(ang) * 7.2, 3.15, v.z + Math.cos(ang) * 7.2);
+      const t = this.col.rayo(v.x, 1.4, v.z, des.x, des.y, des.z); if (t < 1) des.lerpVectors(new THREE.Vector3(v.x, 1.4, v.z), des, Math.max(0.25, t - 0.06));
+      this.camPos.lerp(des, 1 - Math.exp(-6 * dt)); this.camera.position.copy(this.camPos);
+      this.camLook.lerp(new THREE.Vector3(v.x, 1.15, v.z), 1 - Math.exp(-10 * dt)); this.camera.lookAt(this.camLook);
+    }
+    // HUD
+    const dEst = Math.hypot(v.x - VEHICULO_ESTACIONAR.x, v.z - VEHICULO_ESTACIONAR.z);
+    const e = this.ui.els;
+    e.rVel!.textContent = `${Math.round(Math.abs(v.vel) * 3.6)} km/h`;
+    e.rEstado!.textContent = this.cond.pausa ? '⏸ Pausa' : v.vel < -0.2 ? '◀ Reversa' : '▶ Conducción';
+    e.rLect!.innerHTML = `<b class="tag est">CES-07</b> estacionamiento a ${formatear(Math.max(0, dEst), 0, true)} m · siga las marcas ámbar`;
+    const ico = this.cond.pausa ? '▶' : '⏸';
+    if (this.cond.ico !== ico) { this.cond.ico = ico; e.rPausa!.textContent = ico; }
+    // estacionado: indicación para bajar (la primera vez dispara la llegada; después solo sale del vehículo)
+    if (dEst < 3.4 && Math.abs(v.vel) < 0.35) {
+      this.ui.setPrompt(this.cond.fin ? 'VEHÍCULO ESTACIONADO · pulsa ✋/E para bajar' : 'ESTACIONADO · pulsa ✋/E para bajar', false);
+      if (inp.pulso('interactuar')) { if (!this.cond.fin) void this.llegadaVehiculo(); else this.salirConduccion(false); return; }
+    } else this.ui.setPrompt(null);
+    if (!this.cond.fin && dEst < 2.6 && Math.abs(v.vel) < 0.5) { void this.llegadaVehiculo(); }
+  }
+
+  private camPitchVeh = 0.05;
+  /** Coloca el vehículo de vuelta en el punto más cercano de la carretera (rescate anti-atasco). */
+  private rescateVehiculo(): boolean {
+    const v = this.vehiculo; let ms = 1e9, bs = 0;
+    for (let s = 4; s <= CAMINO_LONG; s += 6) { const m = puntoCamino(s); const d = Math.hypot(v.x - m.x, v.z - m.z); if (d < ms) { ms = d; bs = s; } }
+    if (ms > 16) return false;
+    const m = puntoCamino(bs), px = -m.tz, pz = m.tx;
+    v.colocar(m.x + px * 1.9, m.z + pz * 1.9, Math.PI); this.pos = { x: v.x, y: 0, z: v.z }; return true;
+  }
+
+  /** Escena 4: llegada al CES-07 → cinemática de fachada → Escena 5: la intro existente conecta con la historia. */
+  private async llegadaVehiculo(): Promise<void> {
+    if (this.cond.fin) return; this.cond.fin = true;
+    this.vehiculo.vel = 0; this.vehiculo.steer = 0; this.vehiculo.sincronizar();
+    this.audio.rumble(0); this.audio.ok(); this.ui.setPrompt(null);
+    if (this.estado.enPruebas) {
+      // en pruebas no hay cinemáticas: «Bajar» queda disponible para explorar el acceso exterior
+      this.ui.toast('Prueba de conducción completada: pulsa «Bajar» para explorar el acceso exterior.', 4200);
+      return;
+    }
+    this.prologo = 'listo';
+    // fuera del vehículo para las cinemáticas
+    this.scene.add(this.prota.grupo);
+    const fuera = this.vehiculo.puntoLocal(-1.7, 0.7);
+    this.ponerProta(fuera.x, 0, fuera.z, Math.atan2(0 - fuera.x, 24 - fuera.z));
+    this.prota.reproducir('stand', 0.1);
+    this.modo = 'panel'; this.input.activo = false; this.ui.mostrarRide(false);
+    await this.escena('prologo2');
     await this.escena('intro');
+    this.terminarPrologo();
+  }
+
+  /** Fin del prólogo: entra al CES-07 y libera los recursos del paisaje (la carretera ya no se reconstruye). */
+  private terminarPrologo(): void {
+    this.vehiculo.grupo.visible = false; this.vehiculo.setFocos(false);
+    this.mundo.excluirZonas(ZONAS_CAMINO);
+    this.prologo = 'listo';
     this.ponerProta(0, 0, 25.5, Math.PI); this.entrarExploracion();
-    this.ui.toast('Mueve con el joystick/WASD · Interactúa con ✋/E · Bitácora 📖/B', 6000);
+    this.ui.toast(this.tactil ? 'Mueve con el joystick · Interactúa con ✋ · Bitácora 📖' : 'Mueve con WASD/flechas · Interactúa con E · Bitácora B', 6000);
+  }
+
+  /** Bajar del vehículo (o salir del modo conducción). */
+  private salirConduccion(silencioso = false): void {
+    if (this.modo !== 'conduccion') return;
+    this.audio.rumble(0); this.ui.rideQuizOcultar(); this.ui.setPrompt(null);
+    const fuera = this.vehiculo.puntoLocal(-1.8, 0.4);
+    if (this.prota.grupo.parent !== this.scene) { this.vehiculo.grupo.remove(this.prota.grupo); this.scene.add(this.prota.grupo); }
+    this.input.activo = false; this.modo = 'panel';
+    if (silencioso) { this.ponerProta(fuera.x, 0, fuera.z, this.vehiculo.yaw); this.ui.mostrarRide(false); this.ui.mostrarHud(true); this.modo = 'panel'; return; }
+    this.vehiculo.vel = 0; this.vehiculo.sincronizar();
+    this.ponerProta(fuera.x, 0, fuera.z, Math.atan2(-fuera.x, 24 - fuera.z));
+    this.prota.reproducir('stand', 0.1); this.camPos.copy(this.camera.position);
+    this.entrarExploracion(); this.zonaId = null; this.tZona = 0;
+    setTimeout(() => { this.prota.reproducir('idle', 0.3); }, 700);
   }
   private continuar(): void {
     const p = this.estado.p; this.puertaAbierta.clear(); this.col.abiertas.clear();
+    if (this.prota.grupo.parent !== this.scene) { this.vehiculo.grupo.remove(this.prota.grupo); this.scene.add(this.prota.grupo); }
+    this.vehiculo.grupo.visible = false; this.vehiculo.setFocos(false); this.audio.rumble(0); this.ui.mostrarRide(false);
+    // partida guardada antes de terminar el prólogo: se vuelve a reproducir el viaje (el progreso real está tras la intro)
+    if (!p.flags.intro && !this.estado.enPruebas) { void (async () => { this.prota.grupo.visible = false; await this.escena('prologo1'); this.prepararAcercamiento(); })(); return; }
     if (p.flags.porton || p.flags.intro) { this.col.abiertas.add('porton'); this.puertaAbierta.add('porton'); }
     const ps = p.pos ?? { x: 0, y: 0, z: 22, yaw: Math.PI };
     this.ponerProta(ps.x, ps.y, ps.z, ps.yaw); this.camYaw = ps.yaw - Math.PI; this.sincronizarMundo();
@@ -261,10 +475,13 @@ export class Juego {
     this.voces.cancelar(); if (this.cine) this.omitirEscena();
     if (this.estado.enPruebas) { this.salirPruebas(); return; }
     if (this.modo === 'recorrido') this.salirRecorrido(true);
+    if (this.modo === 'conduccion') this.salirConduccion(true);
+    if (this.prota.grupo.parent !== this.scene) { this.vehiculo.grupo.remove(this.prota.grupo); this.scene.add(this.prota.grupo); }
+    this.vehiculo.grupo.visible = false; this.vehiculo.setFocos(false); this.audio.rumble(0);
     this.estado.p.pos = { x: this.pos.x, y: this.pos.y, z: this.pos.z, yaw: this.yaw }; this.estado.guardar(true);
-    this.modo = 'menu'; this.input.activo = false; this.ui.mostrarHud(false); this.ui.mostrarTactil(false); this.prota.grupo.visible = false; this.mundo.mostrar(null); this.ui.menuPrincipal(this.listo);
+    this.modo = 'menu'; this.input.activo = false; this.ui.mostrarHud(false); this.ui.mostrarTactil(false); this.ui.mostrarRide(false); this.prota.grupo.visible = false; this.mundo.mostrar(null); this.ui.menuPrincipal(this.listo);
   }
-  private reanudar(): void { if (this.modo === 'panel') { this.modo = 'explorar'; this.input.activo = true; this.input.limpiarPulsos(); } }
+  private reanudar(): void { if (this.modo === 'panel') { this.modo = this.modoPausa; this.input.activo = true; this.input.limpiarPulsos(); if (this.modo === 'conduccion') { this.ui.mostrarHud(false); this.ui.mostrarRide(true); } } }
   async abrirBitacora(s?: string): Promise<void> {
     const antes = this.modo; if (antes === 'explorar') { this.modo = 'panel'; this.input.activo = false; }
     // La bitácora cubre toda la pantalla: se detienen el render y las actualizaciones 3D mientras se consulta
@@ -272,7 +489,27 @@ export class Juego {
     try { await this.bit.abrir(s); } finally { this.pausa3D = previa; this.last = performance.now(); }
     if (antes === 'explorar' && this.modo === 'panel') { this.modo = 'explorar'; this.input.activo = true; this.input.limpiarPulsos(); }
   }
-  private pausar(): void { if (this.modo !== 'explorar') return; this.voces.cancelar('asistente'); this.modo = 'panel'; this.input.activo = false; this.ui.pausa(); }
+  private modoPausa: Modo = 'explorar';
+  private pausar(): void {
+    if (this.modo !== 'explorar' && this.modo !== 'conduccion') return;
+    this.voces.cancelar('asistente'); this.modoPausa = this.modo; this.modo = 'panel'; this.input.activo = false; this.audio.rumble(0);
+    // durante el prólogo jugable se ofrece «Saltar prólogo»: deja el viaje y conecta con la historia actual
+    const enPrologo = !this.estado.enPruebas && (this.prologo === 'acercarse' || this.prologo === 'conducir');
+    this.ui.pausa(enPrologo ? { texto: '⏭ Saltar prólogo', f: () => this.saltarPrologo() } : undefined);
+  }
+
+  /** Omitir el prólogo completo: teleporta la conexión final (intro) sin tocar capítulos ni progreso. */
+  private async saltarPrologo(): Promise<void> {
+    if (this.prologo !== 'acercarse' && this.prologo !== 'conducir') return;
+    this.prologo = 'listo'; this.cond.fin = true; this.audio.rumble(0);
+    if (this.prota.grupo.parent !== this.scene) { this.vehiculo.grupo.remove(this.prota.grupo); this.scene.add(this.prota.grupo); }
+    this.vehiculo.grupo.visible = false; this.vehiculo.setFocos(false);
+    this.mundo.excluirZonas(ZONAS_CAMINO);
+    this.ponerProta(0, 0, 38.5, Math.PI); this.prota.grupo.visible = true;
+    this.ui.mostrarRide(false); this.ui.setPrompt(null);
+    await this.escena('intro');
+    this.terminarPrologo();
+  }
 
   /* ---------------- Cinemáticas ---------------- */
   /** Reproduce una escena en el mundo 3D con voz del narrador, subtítulos sincronizados y botón «Saltar cinemática». */
@@ -281,9 +518,10 @@ export class Juego {
       const shots = ESCENAS[nombre]; if (!shots) { resolve(); return; }
       this.voces.cancelar(); this.modo = 'cine'; this.input.activo = false; this.ui.mostrarHud(false); this.ui.mostrarTactil(false); this.ui.mostrarRide(false); this.ui.setPrompt(null); this.enfoque = null;
       this.ui.els.menu!.hidden = true; this.ui.els.cine!.hidden = false; this.ui.els.cineTitulo!.textContent = '';
-      const vista = ({ intro: 'exterior', nodo: 'atrio', circuito: 'hangar', hangar: 'hangar', revelacion: 'nucleo', epilogo: 'nucleo' } as Record<string, string>)[nombre] ?? null;
-      if (vista) this.mundo.mostrar(vista, nombre === 'circuito' ? ['atrio'] : []); this.mundo.ocultarBalizas(true);
-      this.prota.grupo.visible = nombre !== 'hangar' && nombre !== 'circuito';
+      const vista = ({ prologo1: 'sendero', prologo2: 'exterior', intro: 'exterior', nodo: 'atrio', circuito: 'hangar', hangar: 'hangar', revelacion: 'nucleo', epilogo: 'nucleo' } as Record<string, string>)[nombre] ?? null;
+      if (nombre === 'prologo1') this.mundo.restaurarZonas();
+      if (vista) this.mundo.mostrar(vista, nombre === 'circuito' ? ['atrio'] : nombre === 'prologo1' ? ['camino', 'carretera', 'exterior', 'vestibulo', 'atrio'] : []); this.mundo.ocultarBalizas(true);
+      this.prota.grupo.visible = nombre !== 'hangar' && nombre !== 'circuito' && nombre !== 'prologo1';
       this.cine = { shots, i: -1, t: 0, t0: performance.now(), dur: 1, hablando: false, tok: ++this.cineTok, nombre, resolve, vozPend: null, tVoz: 0, camInicio: null }; this.luzTween = null; this.fovCine = -1; this.siguienteShot();
     });
   }
@@ -328,6 +566,9 @@ export class Juego {
       case 'responsable': this.ui.els.cineTitulo!.textContent = 'RESPONSABLE IDENTIFICADO: USTED'; this.mundo.historialTexto(['RESPONSABLE IDENTIFICADO', '>> USTED <<', 'ID-0417'], '#e5a84b'); this.audio.notificar(); break;
       case 'luces_progresivas': this.energiaTween = { dur, t: 0 }; this.mundo.actualizarTablero(this.estado.p.registros, true); this.mundo.historialTexto(['MODO SEGURO ACTIVO', 'SERIE ORIGINAL RESTAURADA'], '#37c28a'); this.prota.reproducir('interact'); break;
       case 'sesion08': this.mundo.pantallaSecundaria(true); this.audio.notificar(); this.prota.reproducir('idle'); break;
+      case 'vehiculo_aparece': this.vehiculo.colocar(VEHICULO_INICIO.x, VEHICULO_INICIO.z, VEHICULO_INICIO.yaw); this.vehiculo.grupo.visible = true; this.vehiculo.setFocos(this.estado.p.ajustes.calidad !== 'baja'); break;
+      case 'luces_vehiculo': this.vehiculo.setFocos(true); break;
+      case 'prota_baja_vehiculo': { this.scene.add(this.prota.grupo); const p = this.vehiculo.puntoLocal(-1.75, 0.6); this.pos = { x: p.x, y: 0, z: p.z }; this.prota.grupo.position.set(p.x, 0, p.z); this.prota.grupo.rotation.set(0, Math.atan2(0 - p.x, 24 - p.z), 0); this.prota.grupo.visible = true; this.prota.reproducir('stand', 0.2); break; }
     }
   }
   /** «Saltar cinemática»: aplica las acciones pendientes (estado narrativo correcto), detiene la voz y devuelve el control. */
@@ -378,7 +619,9 @@ export class Juego {
     // Red de seguridad del ciclo de vida de paneles: si el modo dice «panel» pero no queda ninguna capa abierta
     // (p. ej. un panel cerrado por una vía que no resolvía su promesa), los controles se restauran al instante.
     if (this.modo === 'panel' && !this.ui.capas.querySelector('.capa')) {
-      this.modo = 'explorar'; this.input.activo = true; this.input.limpiarPulsos(); this.panelAnim = null; this.sincronizarMundo();
+      // si la pausa se hizo durante la conducción, se regresa a ella; si no, a la exploración normal
+      this.modo = this.modoPausa === 'conduccion' ? 'conduccion' : 'explorar';
+      this.input.activo = true; this.input.limpiarPulsos(); this.panelAnim = null; this.modoPausa = 'explorar'; if (this.modo === 'explorar') this.sincronizarMundo();
     }
     const inp = this.input; inp.actualizar();
     const aj = this.estado.p.ajustes, cm = inp.consumirCamara();
@@ -521,6 +764,7 @@ export class Juego {
       case 'nc_final': return e.hecha('nuc_val') ? { t: 'EXAMINAR VERIFICACIÓN FINAL', bloq: false } : { t: 'Primero completa la validación del núcleo', bloq: true };
       case 'nc_historial': return e.flag('ch6') ? { t: 'ABRIR HISTORIAL RESTRINGIDO', bloq: false } : { t: 'Historial restringido: completa la validación y la verificación final', bloq: true };
       case 'hg_consola': return { t: 'EXAMINAR CONSOLA DEL CIRCUITO', bloq: false }; case 'bajar_tecnico': return { t: 'Escalera al sector técnico (AR-01)', bloq: false };
+      case 'vehiculo_ces': return { t: 'ENTRAR AL VEHÍCULO', bloq: false };
     }
     return { t: `${it.tipo === 'documento' ? 'LEER' : 'EXAMINAR'} ${it.nombre.toUpperCase()}`, bloq: false };
   }
@@ -540,7 +784,7 @@ export class Juego {
   }
 
   private async conPanel<T>(f: () => Promise<T>, anim: string | null = 'examine'): Promise<T> {
-    this.modo = 'panel'; this.input.activo = false; this.ui.setPrompt(null); this.panelAnim = anim; this.audio.clic(); this.voces.cancelar();
+    this.modo = 'panel'; this.modoPausa = 'explorar'; this.input.activo = false; this.ui.setPrompt(null); this.panelAnim = anim; this.audio.clic(); this.voces.cancelar();
     this.prota.reproducir(anim ?? 'idle'); this.rotarHacia();
     try { return await f(); } finally { this.panelAnim = null; if (this.modo === 'panel') { this.modo = 'explorar'; this.input.activo = true; this.input.limpiarPulsos(); } this.sincronizarMundo(); }
   }
@@ -584,6 +828,7 @@ export class Juego {
       case 'ascensor': { const a = this.mundo.ascensor; a.destino = a.y < 2.2 ? 4.5 : 0; this.audio.puerta(); this.ui.toast(a.destino > 1 ? 'El ascensor sube a la galería…' : 'El ascensor baja a la planta…', 2200); return; }
       case 'bajar_tecnico': this.ui.toast('Escalera al sector técnico (AR-01) ↓', 2500); return;
       case 'vest_credencial': case 'gal_doc': case 'ar_doc1': case 'ar_doc2': case 'lb_doc1': case 'lb_doc2': case 'lb_pantalla': case 'hid_doc': case 'mt_doc': case 'hg_nota': await this.doc(id); return;
+      case 'vehiculo_ces': this.subirVehiculo(); return;
       case 'ar_term1': await run('ar_org', 'Terminal 1 · Misión: recuperar y organizar los registros', () => A.arOrganizar(ctx, this.hooks)); return;
       case 'ar_term2': await run('ar_cmp', 'Terminal 2 · Práctica opcional: tabla frente a representación', () => A.arComparar(ctx)); return;
       case 'ar_term3': await run('ar_est', 'Terminal 3 · Práctica opcional: integridad de los datos', () => A.arEstimacion(ctx)); return;
@@ -839,7 +1084,9 @@ export class Juego {
   }
   private resetMundoEstado(): void {
     this.puertaAbierta.clear(); this.col.abiertas.clear(); const p = this.estado.p; if (p.flags.porton || p.flags.intro) { this.col.abiertas.add('porton'); this.puertaAbierta.add('porton'); }
-    this.mundo.setTanques([0.4, 0.4, 0.4, 0.4, 0.4]); this.zonaId = null; this.sincronizarMundo();
+    if (this.prota.grupo.parent !== this.scene) { this.vehiculo.grupo.remove(this.prota.grupo); this.scene.add(this.prota.grupo); }
+    this.vehiculo.grupo.visible = false; this.vehiculo.setFocos(false); this.audio.rumble(0);
+    this.mundo.restaurarZonas(); this.mundo.setTanques([0.4, 0.4, 0.4, 0.4, 0.4]); this.zonaId = null; this.prologo = 'pendiente'; this.sincronizarMundo();
   }
   /** Coloca al personaje junto a un objeto interactivo, en un punto libre de su misma habitación. */
   private colocarCerca(objId?: string): void {
@@ -852,18 +1099,37 @@ export class Juego {
   }
   private async irAPrueba(id: string): Promise<void> {
     if (!this.estado.enPruebas) return;
-    this.voces.cancelar(); if (this.cine) this.omitirEscena(); if (this.modo === 'recorrido') this.salirRecorrido(true);
+    this.voces.cancelar(); if (this.cine) this.omitirEscena(); if (this.modo === 'recorrido') this.salirRecorrido(true); if (this.modo === 'conduccion') this.salirConduccion(true); if (this.prota.grupo.parent !== this.scene) { this.vehiculo.grupo.remove(this.prota.grupo); this.scene.add(this.prota.grupo); } this.vehiculo.grupo.visible = false;
     const def = prepararPrueba(this.estado, id); this.presetActual = def.id; this.av.reiniciar(); this.desbloqueoTotal = false;
     this.ui.cerrarPaneles(); this.ui.els.menu!.hidden = true; this.resetMundoEstado();
-    if (def.id === 'prologo') { this.ponerProta(0, 0, 50, Math.PI); await this.escena('intro'); this.ponerProta(0, 0, 25.5, Math.PI); this.entrarExploracion(); return; }
+    if (def.id === 'prologo') { this.probarPrologo(); return; }
     if (def.pos) { this.ponerProta(...def.pos); this.entrarExploracion(); return; }
     this.colocarCerca(def.objetivoId); this.entrarExploracion();
     if (def.id === 'epilogo') { await this.escena('epilogo'); this.estado.setFlag('epilogo'); this.sincronizarMundo(); this.entrarExploracion(); this.ponerProta(0, 4.5, -15.2, Math.PI); }
   }
+  /** Prueba del vehículo del prólogo: conducción independiente desde el inicio de la carretera. */
+  private probarPrologo(): void {
+    this.mundo.restaurarZonas(); this.mundo.mostrar('sendero'); this.zonaId = 'sendero'; this.audio.setZona('exterior');
+    const vi = VEHICULO_INICIO;
+    this.vehiculo.colocar(vi.x, vi.z, vi.yaw); this.vehiculo.grupo.visible = true; this.vehiculo.setFocos(true);
+    this.vehiculo.grupo.add(this.prota.grupo);
+    this.prota.grupo.position.set(-0.44, 0.42, 0.28); this.prota.grupo.rotation.set(0, Math.PI, 0); this.prota.grupo.visible = true;
+    this.prota.reproducir('drive', 0.2);
+    this.cond.fin = false; this.cond.pausa = false; this.cond.ico = '⏸'; this.cond.camYaw = 0; this.prologo = 'conducir';
+    this.modo = 'conduccion'; this.input.activo = true; this.input.limpiarPulsos();
+    this.ui.mostrarHud(false); this.ui.mostrarTactil(this.tactil); this.ui.mostrarRide(true); this.ui.rideQuizOcultar();
+    const e = this.ui.els; e.rManual!.style.display = this.tactil ? '' : 'none'; e.rRep!.style.display = 'none'; e.rSalir!.textContent = '🚪 Bajar'; e.rGraf!.innerHTML = '';
+    e.rPausa!.onclick = () => { this.cond.pausa = !this.cond.pausa; this.audio.clic(); e.rPausa!.textContent = this.cond.pausa ? '▶' : '⏸'; this.audio.rumble(this.cond.pausa ? 0 : Math.abs(this.vehiculo.vel) * 0.05); };
+    e.rCam!.onclick = () => this.cambiarCamaraVehiculo(); e.rSalir!.onclick = () => this.salirConduccion(false);
+    this.pos = { x: vi.x, y: 0, z: vi.z }; this.camYaw = vi.yaw + Math.PI; this.camPos.copy(this.camera.position);
+    this.guia.fijarDestino({ x: VEHICULO_ESTACIONAR.x, y: 0.3, z: VEHICULO_ESTACIONAR.z, nombre: 'Estacionamiento del CES-07', r: 2.4 });
+    this.ui.setObjetivo('Prueba de conducción: llega al estacionamiento del CES-07', 'C-03 · Acceso antiguo');
+    this.ui.toast('Prueba del vehículo: acelera (W/⚡), frena (S/■), gira (A/D o joystick), cambia de cámara (C) y baja (E).', 8000);
+  }
   private irAHabitacion(id: string): void {
     if (!this.estado.enPruebas) return;
-    this.voces.cancelar(); if (this.cine) this.omitirEscena(); if (this.modo === 'recorrido') this.salirRecorrido(true);
-    this.desbloqueoTotal = true; this.ui.cerrarPaneles(); this.ui.els.menu!.hidden = true;
+    this.voces.cancelar(); if (this.cine) this.omitirEscena(); if (this.modo === 'recorrido') this.salirRecorrido(true); if (this.modo === 'conduccion') this.salirConduccion(true); if (this.prota.grupo.parent !== this.scene) { this.vehiculo.grupo.remove(this.prota.grupo); this.scene.add(this.prota.grupo); } this.vehiculo.grupo.visible = false;
+    this.desbloqueoTotal = true; this.ui.cerrarPaneles(); this.ui.els.menu!.hidden = true; this.mundo.restaurarZonas();
     for (const p of ['porton']) { this.puertaAbierta.add(p); this.col.abiertas.add(p); }
     this.estado.setFlag('intro'); this.estado.setFlag('nodoIntro'); this.sincronizarMundo();
     const it = this.plano.interactivos.find((i) => i.zona === id && i.tipo !== 'puerta') ?? this.plano.interactivos.find((i) => i.zona === id);
@@ -872,7 +1138,7 @@ export class Juego {
   }
   private async irAActividad(id: string): Promise<void> {
     if (!this.estado.enPruebas) return;
-    this.voces.cancelar(); if (this.cine) this.omitirEscena(); if (this.modo === 'recorrido') this.salirRecorrido(true);
+    this.voces.cancelar(); if (this.cine) this.omitirEscena(); if (this.modo === 'recorrido') this.salirRecorrido(true); if (this.modo === 'conduccion') this.salirConduccion(true); if (this.prota.grupo.parent !== this.scene) { this.vehiculo.grupo.remove(this.prota.grupo); this.scene.add(this.prota.grupo); } this.vehiculo.grupo.visible = false;
     const def = prepararActividad(this.estado, id); this.presetActual = 'cap' + def.capitulo; this.av.reiniciar(); this.desbloqueoTotal = false;
     this.ui.cerrarPaneles(); this.ui.els.menu!.hidden = true; this.resetMundoEstado();
     this.colocarCerca(def.objetivoId); this.entrarExploracion();
@@ -896,7 +1162,7 @@ export class Juego {
   /** Sale del modo de pruebas y restaura la partida educativa EXACTAMENTE como estaba (el progreso real nunca se modificó). */
   private salirPruebas(): void {
     if (!this.estado.enPruebas) return;
-    this.voces.cancelar(); if (this.cine) this.omitirEscena(); if (this.modo === 'recorrido') this.salirRecorrido(true);
+    this.voces.cancelar(); if (this.cine) this.omitirEscena(); if (this.modo === 'recorrido') this.salirRecorrido(true); if (this.modo === 'conduccion') this.salirConduccion(true); if (this.prota.grupo.parent !== this.scene) { this.vehiculo.grupo.remove(this.prota.grupo); this.scene.add(this.prota.grupo); } this.vehiculo.grupo.visible = false;
     this.desbloqueoTotal = false; this.dbg = false; this.estado.salirPruebas(); this.ui.pruebasInd(false); this.ui.cerrarPaneles();
     this.modo = 'menu'; this.input.activo = false; this.ui.mostrarHud(false); this.ui.mostrarTactil(false); this.prota.grupo.visible = false; this.camera.fov = this.fovBase; this.camera.updateProjectionMatrix(); this.enfoque = null;
     // Los ajustes (perfil gráfico, volumen, teclados, cámara) se probaron en el sandbox: se reaplican los reales SIN reiniciar.
@@ -926,19 +1192,24 @@ export class Juego {
         case 'cine': this.actualizarCine(dt); break;
         case 'explorar': case 'panel': this.actualizarExploracion(dt); break;
         case 'recorrido': this.actualizarRecorrido(dt); break;
+        case 'conduccion': this.actualizarConduccion(dt); break;
       }
-      const foco = this.modo === 'recorrido' ? this.carrito.grupo.position : this.modo === 'cine' || this.modo === 'menu' ? this.camera.position : new THREE.Vector3(this.pos.x, this.pos.y + 1, this.pos.z);
+      const foco = this.modo === 'recorrido' ? this.carrito.grupo.position : this.modo === 'conduccion' ? new THREE.Vector3(this.vehiculo.x, 1, this.vehiculo.z) : this.modo === 'cine' || this.modo === 'menu' ? this.camera.position : new THREE.Vector3(this.pos.x, this.pos.y + 1, this.pos.z);
       this.mundo.actualizar(dt, this.t, foco, this.modo === 'menu' || this.modo === 'cine' ? 'atrio' : this.zonaId);
       { const aj = this.estado.p.ajustes, gr = resolverGrafico(aj.calidad, aj.grafico); this.maq.actualizar(dt, this.t, this.mundo.zonasVisibles(), foco, { deco: aj.calidad === 'baja' || aj.movReducido ? 0.5 : 1, efectos: gr.efectos }); }
       this.av.actualizar(dt, this.ctxVoz());
       if (this.modo === 'panel' || this.modo === 'explorar' || this.modo === 'recorrido') this.audio.actualizar(dt);
-      this.guia.actualizar(dt, this.t, { x: this.pos.x, y: this.pos.y, z: this.pos.z }, this.modo === 'explorar', this.estado.p.ajustes.movReducido);
+      // la línea guía también acompaña la conducción del prólogo (ruta hacia el estacionamiento)
+      this.guia.actualizar(dt, this.t, { x: this.pos.x, y: this.pos.y, z: this.pos.z }, this.modo === 'explorar' || this.modo === 'conduccion', this.estado.p.ajustes.movReducido);
       this.orientacion(); this.medirFps(dt); this.dbgActualizar(dt);
     } catch (e) { console.error(e); }
     this.renderer.render(this.scene, this.camera);
   };
   private actualizarMenu(dt: number): void {
-    const a = this.t * 0.07; this.camera.position.set(Math.cos(a) * 11, 5.5 + Math.sin(this.t * 0.11) * 1.4, Math.sin(a) * 9 + 1); this.camera.lookAt(0, 6.5, 0);
+    // Cámara orbital cinematográfica: recorre el atrio y el riel suspendido con deriva lenta (sin cortes ni saltos)
+    const a = this.t * 0.05, r = 12.5 + Math.sin(this.t * 0.045) * 2.4;
+    this.camera.position.set(Math.cos(a) * r, 6.4 + Math.sin(this.t * 0.085) * 1.7, Math.sin(a) * r * 0.82 + 2.2);
+    this.camera.lookAt(Math.sin(this.t * 0.03) * 1.4, 6.0 + Math.sin(this.t * 0.07) * 0.6, -2.2);
     this.nodo.actualizar(dt, null, null); this.audio.actualizar(dt);
   }
   private orientacion(): void {

@@ -145,13 +145,15 @@ export class UI {
     return { cerrar, el: cuerpo };
   }
 
-  pausa(): void {
+  pausa(extra?: { texto: string; f: () => void }): void {
     const a = this.a;
     const btn = (t: string, f: () => void, cls = 'btn menu-b') => h('button', { class: cls, type: 'button', onclick: () => { a.clic(); f(); } }, t);
     let p: { cerrar: () => void; el: HTMLElement };
     const wrap = h('div', { class: 'menu-lista' },
       btn('▶ Continuar', () => { p.cerrar(); a.reanudar(); }), btn('📖 Bitácora', () => a.bitacora()), btn('🗺 Mapa', () => this.mapa()), btn('📂 Documentos y pistas', () => this.documentos()),
-      btn('📊 Informe', () => this.informe()), btn('📚 Centro de conocimiento', () => this.contenidos()), btn('⛶ Pantalla completa', () => this.pantallaCompleta()), btn('⚙ Configuración', () => this.config()), btn('💾 Datos y respaldo', () => this.datos()), btn('🏠 Volver al menú', () => { p.cerrar(); a.volverMenu(); }));
+      btn('📊 Informe', () => this.informe()), btn('📚 Centro de conocimiento', () => this.contenidos()), btn('⛶ Pantalla completa', () => this.pantallaCompleta()), btn('⚙ Configuración', () => this.config()), btn('💾 Datos y respaldo', () => this.datos()),
+      extra ? btn(extra.texto, () => { p.cerrar(); extra.f(); }, 'btn menu-b ter') : null,
+      btn('🏠 Volver al menú', () => { p.cerrar(); a.volverMenu(); }));
     p = this.panel('Pausa', wrap, [], 'pausa'); p.el.parentElement?.querySelector('.btn.pri')?.addEventListener('click', () => a.reanudar());
   }
 
@@ -230,7 +232,8 @@ export class UI {
           sel('Sombras', g.sombras, [['off', 'Desactivadas'], ['baja', 'Simplificadas'], ['alta', 'Alta calidad']], (v) => ajustarG(() => { aj.grafico = { ...g, sombras: v as 'off' | 'baja' | 'alta' }; })),
           sel('Efectos ambientales', String(g.efectos), [['0', 'Mínimos'], ['1', 'Moderados'], ['2', 'Completos']], (v) => ajustarG(() => { aj.grafico = { ...g, efectos: Number(v) as 0 | 1 | 2 }; })),
           sel('Calidad de iluminación', String(g.luces), [['0', 'Simplificada (2 luces)'], ['1', 'Media (4 luces)'], ['2', 'Alta (6 luces)']], (v) => ajustarG(() => { aj.grafico = { ...g, luces: Number(v) as 0 | 1 | 2 }; }))),
-        h('h3', null, 'Controles'), check('zurdo', 'Controles para zurdos', 'Intercambia el lado del joystick y de los botones.'), check('vibracion', 'Vibración al tocar botones'), rango('sensCamara', 'Sensibilidad de cámara', 0.4, 2.2), rango('sensJoystick', 'Sensibilidad del joystick', 0.5, 1.5), rango('tamBotones', 'Tamaño de los botones táctiles', 0.8, 1.5),
+        h('h3', null, 'Controles'), sel('Modo de control', aj.controles ?? 'auto', [['auto', 'Automático: detecta si usas teclado o pantalla táctil'], ['teclado', 'Teclado y ratón: oculta joystick y botones táctiles'], ['tactil', 'Táctil: joystick y botones en pantalla']], (v) => { aj.controles = v as 'auto' | 'teclado' | 'tactil'; cambiar(); this.toast(v === 'teclado' ? 'Controles de teclado y ratón (el joystick queda oculto).' : v === 'tactil' ? 'Controles táctiles.' : 'Detección automática de controles.', 3200); }),
+        check('zurdo', 'Controles para zurdos', 'Intercambia el lado del joystick y de los botones.'), check('vibracion', 'Vibración al tocar botones'), rango('sensCamara', 'Sensibilidad de cámara', 0.4, 2.2), rango('sensJoystick', 'Sensibilidad del joystick', 0.5, 1.5), rango('tamBotones', 'Tamaño de los botones táctiles', 0.8, 1.5),
         sel('Teclado para escribir respuestas', aj.teclado ?? 'auto', [['auto', 'Automático: teclados propios en pantallas táctiles'], ['siempre', 'Siempre usar los teclados propios'], ['nativo', 'Teclado del sistema (accesibilidad)']], (v) => { aj.teclado = v as 'auto' | 'siempre' | 'nativo'; cambiar(); }),
         h('h3', null, 'Audio, voces y accesibilidad'), rango('volumen', 'Volumen general', 0, 1), check('musica', 'Música ambiental'), check('efectos', 'Efectos de sonido'), check('subtitulos', 'Subtítulos del asistente y de los avisos', 'Los subtítulos de las cinemáticas siempre se muestran.'),
         h('div', { class: 'canales' }, canalFila('narrador', 'Narrador'), canalFila('asistente', 'Asistente de voz'), canalFila('musica', 'Música'), canalFila('ambiente', 'Sonidos ambientales'), canalFila('efectos', 'Efectos de interacción'), canalFila('maquinaria', 'Maquinaria')),

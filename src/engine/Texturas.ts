@@ -50,6 +50,11 @@ const GEN: Record<string, (ctx: CanvasRenderingContext2D, s: number) => void> = 
     for (let i = 0; i < 40; i++) { c.fillStyle = `rgba(60,35,10,${Math.random() * 0.2})`; c.fillRect(0, Math.random() * s, s, 1 + Math.random() * 2); }
   },
   asfalto: (c, s) => { c.fillStyle = '#5b6466'; c.fillRect(0, 0, s, s); ruido(c, s, s, 4000, 0.3); },
+  hierba: (c, s) => {
+    c.fillStyle = '#31502f'; c.fillRect(0, 0, s, s);
+    for (let i = 0; i < 900; i++) { const g = 60 + Math.random() * 70; c.fillStyle = `rgba(${Math.round(g * 0.55)},${Math.round(g * 1.25)},${Math.round(g * 0.5)},${0.25 + Math.random() * 0.4})`; c.fillRect(Math.random() * s, Math.random() * s, 1 + Math.random() * 3, 1 + Math.random() * 2); }
+    ruido(c, s, s, 800, 0.1);
+  },
 };
 
 export function textura(nombre: string, size = 128): THREE.CanvasTexture | null {

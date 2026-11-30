@@ -4,6 +4,7 @@ import { pantallaTex, textura } from '../engine/Texturas';
 import { ambientar, type LoteLike } from './Ambientacion';
 import type { Grafico, Calidad } from '../engine/Perfiles';
 import type { Caja, Plano, Suelo, ZonaDef } from './Plano';
+import { CAMINO_LONG, puntoCamino, zonaCaminoDe, VEHICULO_ESTACIONAR } from './Plano';
 import type { Colisiones } from './Colisiones';
 import { DATASET_DISENO } from '../coaster/Dataset';
 import { formatear } from '../pedagogy/MathEngine';
@@ -22,6 +23,7 @@ const MATS: Record<string, MatDef> = {
   mesaTrazado: { color: 0x3e7a80, tex: 'panel' }, estanteria: { color: 0x6a8089, tex: 'metal' }, archivador: { color: 0x7d9199, tex: 'metal' },
   terminal: { color: 0x34434a, tex: 'metal' }, panel: { color: 0x4a5a61, tex: 'panel' }, rack: { color: 0x2d3d44, tex: 'panel' },
   tanque: { color: 0x8fdde0, opacity: 0.22 }, reja: { color: 0x33444b, tex: 'metal' }, papel: { color: 0xf0f0e8 },
+  roca: { color: 0x5f6d68, tex: 'hormigon' }, asfalto: { color: 0x4a5358, tex: 'asfalto' }, arena: { color: 0x9a8c6c, tex: 'hormigon' },
   luzAmbar: { color: 0xe5a84b, basic: true }, luzTurq: { color: 0x2ab7bd, basic: true }, luzBlanca: { color: 0xf0f0e8, basic: true },
   cobre: { color: 0xb87a45, tex: 'metal' }, cable: { color: 0x11171a }, verdeLab: { color: 0x2f9a80 }, hazard: { color: 0xe5a84b, tex: 'panel' },
   oscuro: { color: 0x1c262b }, hojas: { color: 0x2f5a44 }, tronco: { color: 0x4a3a2c },
@@ -176,55 +178,105 @@ export class Mundo {
   }
 
   /* ---------------- Entorno: cielo, terreno, río, árboles, lluvia ---------------- */
+  private cielo: THREE.Group | null = null;
   private construirEntorno(): void {
     const env = new THREE.Group(); env.name = 'entorno';
     this.scene.background = new THREE.Color(0x07161b);
-    this.scene.fog = new THREE.FogExp2(0x0b2229, 0.0105);
-    // cúpula de cielo con degradado
-    const sg = new THREE.SphereGeometry(380, 16, 10);
+    this.scene.fog = new THREE.FogExp2(0x0b2229, 0.0082);
+    // cúpula de cielo con degradado (sigue a la cámara: cubre también la carretera del prólogo)
+    const cielo = new THREE.Group(); cielo.name = 'cielo'; this.cielo = cielo;
+    const R = 420;
+    const sg = new THREE.SphereGeometry(R, 16, 10);
     const pos = sg.getAttribute('position'); const cols: number[] = [];
     const cH = new THREE.Color(0x2b5560), cZ = new THREE.Color(0x040a0e), c = new THREE.Color();
-    for (let i = 0; i < pos.count; i++) { const f = Math.pow(Math.max(0, pos.getY(i) / 380), 0.6); c.copy(cH).lerp(cZ, f); cols.push(c.r, c.g, c.b); }
+    for (let i = 0; i < pos.count; i++) { const f = Math.pow(Math.max(0, pos.getY(i) / R), 0.6); c.copy(cH).lerp(cZ, f); cols.push(c.r, c.g, c.b); }
     sg.setAttribute('color', new THREE.Float32BufferAttribute(cols, 3));
     const sky = new THREE.Mesh(sg, new THREE.MeshBasicMaterial({ vertexColors: true, side: THREE.BackSide, fog: false, depthWrite: false }));
-    sky.renderOrder = -10; env.add(sky);
+    sky.renderOrder = -10; cielo.add(sky);
     // estrellas
     const st: number[] = [];
-    for (let i = 0; i < 160; i++) { const a = Math.random() * 6.283, e = 0.15 + Math.random() * 1.2; st.push(Math.cos(a) * Math.cos(e) * 360, Math.sin(e) * 360, Math.sin(a) * Math.cos(e) * 360); }
+    for (let i = 0; i < 220; i++) { const a = Math.random() * 6.283, e = 0.15 + Math.random() * 1.2; st.push(Math.cos(a) * Math.cos(e) * (R - 30), Math.sin(e) * (R - 30), Math.sin(a) * Math.cos(e) * (R - 30)); }
     const sgeo = new THREE.BufferGeometry(); sgeo.setAttribute('position', new THREE.Float32BufferAttribute(st, 3));
-    env.add(new THREE.Points(sgeo, new THREE.PointsMaterial({ color: 0xcfe8ee, size: 1.6, sizeAttenuation: false, fog: false })));
+    cielo.add(new THREE.Points(sgeo, new THREE.PointsMaterial({ color: 0xcfe8ee, size: 1.6, sizeAttenuation: false, fog: false })));
     // luna
     const luna = pantallaTex(128, 128, (g) => { const r = g.createRadialGradient(64, 64, 4, 64, 64, 62); r.addColorStop(0, 'rgba(235,245,240,1)'); r.addColorStop(0.35, 'rgba(210,230,230,.9)'); r.addColorStop(1, 'rgba(160,210,220,0)'); g.fillStyle = r; g.fillRect(0, 0, 128, 128); });
     const sp = new THREE.Sprite(new THREE.SpriteMaterial({ map: luna.tex, fog: false, transparent: true, depthWrite: false }));
-    sp.position.set(-120, 150, 230); sp.scale.set(70, 70, 1); env.add(sp);
-    // terreno con huecos en las escaleras al sector técnico
-    const shape = new THREE.Shape(); shape.moveTo(-140, -150); shape.lineTo(140, -150); shape.lineTo(140, 70); shape.lineTo(-140, 70); shape.closePath();
+    sp.position.set(-190, 210, 320); sp.scale.set(80, 80, 1); cielo.add(sp);
+    env.add(cielo);
+    // terreno con huecos en las escaleras al sector técnico (se extiende al sur para la carretera del prólogo)
+    const shape = new THREE.Shape(); shape.moveTo(-140, -150); shape.lineTo(-140, 470); shape.lineTo(140, 470); shape.lineTo(140, -150); shape.closePath();
     const hueco = (x0: number, z0: number, x1: number, z1: number) => { const h = new THREE.Path(); h.moveTo(x0, -z0); h.lineTo(x1, -z0); h.lineTo(x1, -z1); h.lineTo(x0, -z1); h.closePath(); shape.holes.push(h); };
-    hueco(-14.5, -11, -10.5, -3); hueco(28, -4, 36, -1);
+    hueco(-14.5, -11, -10.5, -3); hueco(28, -4, 36, -1); hueco(-143, 100, -33, 350); // hueco de la ciénaga del prólogo
     const tg = new THREE.ShapeGeometry(shape); tg.rotateX(-Math.PI / 2);
     const uv = tg.getAttribute('uv') as THREE.BufferAttribute; for (let i = 0; i < uv.count; i++) uv.setXY(i, uv.getX(i) * 0.12, uv.getY(i) * 0.12);
-    const terreno = new THREE.Mesh(tg, new THREE.MeshLambertMaterial({ color: 0x66787a, map: textura('asfalto') }));
+    const terreno = new THREE.Mesh(tg, new THREE.MeshLambertMaterial({ color: 0x2e4430, map: textura('hierba') }));
     terreno.position.y = -0.02; env.add(terreno);
+    // explanada de hormigón del complejo (acceso exterior)
+    const plaza = new THREE.Mesh(new THREE.PlaneGeometry(84, 32), new THREE.MeshLambertMaterial({ color: 0x6b767a, map: textura('hormigon') }));
+    plaza.rotation.x = -Math.PI / 2; const puv = plaza.geometry.getAttribute('uv') as THREE.BufferAttribute; for (let i = 0; i < puv.count; i++) puv.setXY(i, puv.getX(i) * 10, puv.getY(i) * 4);
+    plaza.position.set(0, 0.004, 40); env.add(plaza);
     for (const [x0, x1] of [[-140, -46], [46, 140]] as const) {
-      const hierba = new THREE.Mesh(new THREE.PlaneGeometry(x1 - x0, 90), new THREE.MeshLambertMaterial({ color: 0x24402f }));
+      const hierba = new THREE.Mesh(new THREE.PlaneGeometry(x1 - x0, 90), new THREE.MeshLambertMaterial({ color: 0x2c4a34 }));
       hierba.rotation.x = -Math.PI / 2; hierba.position.set((x0 + x1) / 2, -0.005, 28); env.add(hierba);
     }
     // río Sinú (estilizado, fuera del complejo)
     const rio = new THREE.Mesh(new THREE.PlaneGeometry(260, 420), new THREE.MeshBasicMaterial({ color: 0x14464f, fog: true }));
     rio.rotation.x = -Math.PI / 2; rio.position.set(-270, -1.2, -20); env.add(rio);
-    // colinas lejanas
+    // ciénaga al oeste de la carretera (paisaje de Córdoba: agua entre la vegetación)
+    const ciénaga = new THREE.Mesh(new THREE.PlaneGeometry(110, 250), new THREE.MeshBasicMaterial({ color: 0x123f48, fog: true }));
+    ciénaga.rotation.x = -Math.PI / 2; ciénaga.position.set(-88, -0.35, 225); env.add(ciénaga);
+    const orilla = new THREE.Mesh(new THREE.PlaneGeometry(16, 250), new THREE.MeshLambertMaterial({ color: 0x8a7c5e, map: textura('hormigon') }));
+    orilla.rotation.x = -Math.PI / 2; const ouv = orilla.geometry.getAttribute('uv') as THREE.BufferAttribute; for (let i = 0; i < ouv.count; i++) ouv.setXY(i, ouv.getX(i) * 4, ouv.getY(i) * 40);
+    orilla.position.set(-36, 0.002, 225); env.add(orilla);
+    // colinas lejanas (al norte y al oeste, nunca sobre la carretera del prólogo)
     const colinas = new THREE.Group();
     const hm = new THREE.MeshBasicMaterial({ color: 0x0c2128, fog: true });
     for (let i = 0; i < 14; i++) {
-      const a = (i / 14) * Math.PI * 2, r = 230 + (i % 3) * 18;
-      const m = new THREE.Mesh(new THREE.ConeGeometry(40 + (i % 4) * 14, 40 + (i % 5) * 12, 6), hm);
-      m.position.set(Math.cos(a) * r, 14, Math.sin(a) * r); colinas.add(m);
+      const a = Math.PI + (i / 14) * Math.PI * 0.98, r = 250 + (i % 3) * 22;
+      const m = new THREE.Mesh(new THREE.ConeGeometry(46 + (i % 4) * 16, 42 + (i % 5) * 14, 6), hm);
+      m.position.set(Math.cos(a) * r + (i % 2 ? -90 : 40), 14, Math.sin(a) * r); colinas.add(m);
     }
     env.add(colinas);
-    // árboles instanciados (vegetación limitada)
-    const N = 34, troncos = new THREE.InstancedMesh(new THREE.CylinderGeometry(0.2, 0.28, 2.4, 6), this.mk('tronco'), N);
-    const copas = new THREE.InstancedMesh(new THREE.ConeGeometry(1.6, 4.6, 7), this.mk('hojas'), N);
+    // vegetación tropical instanciada: palmas, arbustos y palmeras bajas junto a la carretera y la ciénaga
     const M4 = new THREE.Matrix4(); let seed = 7; const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
+    const palmas = 96;
+    const trPalma = new THREE.InstancedMesh(new THREE.CylinderGeometry(0.14, 0.22, 5.2, 6), this.mk('tronco'), palmas);
+    const corona = new THREE.InstancedMesh(new THREE.ConeGeometry(2.0, 1.1, 7), this.mk('hojas'), palmas * 5);
+    let coronaI = 0;
+    const qT = new THREE.Quaternion(), eT = new THREE.Euler();
+    for (let i = 0; i < palmas; i++) {
+      let px: number, pz: number;
+      if (i % 4 === 3) { px = -30 - rnd() * 12; pz = 120 + rnd() * 210; } // orilla de la ciénaga
+      else {
+        const s = (i / palmas) * CAMINO_LONG * 0.97 + 4, m = puntoCamino(s), lado = i % 2 ? 1 : -1;
+        px = m.x - m.tz * lado * (5.5 + rnd() * 12); pz = m.z + m.tx * lado * (5.5 + rnd() * 12);
+      }
+      if (px > -46 && px < 46 && pz > 18 && pz < 60) { px = -52 - rnd() * 34; pz = 78 + rnd() * 70; } // recolocada fuera del complejo (nunca en el atrio)
+      const h = 4.4 + rnd() * 1.6, incl = (rnd() - 0.5) * 0.14;
+      eT.set(incl, rnd() * 6.28, incl * 0.7); qT.setFromEuler(eT);
+      M4.compose(new THREE.Vector3(px, h / 2 + 0.1, pz), qT, new THREE.Vector3(1, 1, 1)); trPalma.setMatrixAt(i, M4);
+      for (let k = 0; k < 5; k++) {
+        const a = (k / 5) * Math.PI * 2 + rnd();
+        eT.set(Math.cos(a) * 0.9, a * 0.4, Math.sin(a) * 0.9); qT.setFromEuler(eT);
+        M4.compose(new THREE.Vector3(px + Math.cos(a) * 1.1, h + 0.35, pz + Math.sin(a) * 1.1), qT, new THREE.Vector3(1, 0.55, 1));
+        if (coronaI < palmas * 5) corona.setMatrixAt(coronaI++, M4);
+      }
+    }
+    corona.count = coronaI; env.add(trPalma, corona);
+    const arbustos = 130;
+    const matas = new THREE.InstancedMesh(new THREE.SphereGeometry(0.9, 7, 5), this.mk('hojas'), arbustos);
+    for (let i = 0; i < arbustos; i++) {
+      const s = rnd() * CAMINO_LONG, m = puntoCamino(s), lado = rnd() > 0.5 ? 1 : -1, off = 5 + rnd() * 16;
+      const bx = m.x - m.tz * lado * off, bz = m.z + m.tx * lado * off;
+      const sc = 0.5 + rnd() * 1.0;
+      M4.compose(new THREE.Vector3(bx, 0.35 * sc, bz), new THREE.Quaternion().setFromEuler(new THREE.Euler(0, rnd() * 6.3, 0)), new THREE.Vector3(sc, sc * 0.7, sc));
+      matas.setMatrixAt(i, M4);
+    }
+    env.add(matas);
+    // árboles genéricos junto al complejo
+    const N = 34;
+    const troncos = new THREE.InstancedMesh(new THREE.CylinderGeometry(0.2, 0.28, 2.4, 6), this.mk('tronco'), N);
+    const copas = new THREE.InstancedMesh(new THREE.ConeGeometry(1.6, 4.6, 7), this.mk('hojas'), N);
     for (let i = 0; i < N; i++) {
       const side = i % 2 ? 1 : -1, x = side * (46 + rnd() * 34), z = 20 + rnd() * 70, s = 0.8 + rnd() * 0.9;
       M4.compose(new THREE.Vector3(x, 1.2 * s, z), new THREE.Quaternion(), new THREE.Vector3(s, s, s)); troncos.setMatrixAt(i, M4);
@@ -450,6 +502,7 @@ export class Mundo {
 
   private decorar(id: string, L: Lote, g: THREE.Group): void {
     const neonMesh = (x: number, y: number, z: number, w: number, d: number) => { const m = new THREE.Mesh(new THREE.BoxGeometry(w, 0.08, d), this.neon); m.position.set(x, y, z); g.add(m); };
+    if (id === 'camino' || id === 'carretera' || id === 'sendero') { this.decorarCamino(id, L, g); return; }
     switch (id) {
       case 'vestibulo': {
         this.placa(g, 0, 3.4, 23.4, Math.PI, 'CES-07', 'Vestíbulo · Registro de visitantes');
@@ -545,12 +598,87 @@ export class Mundo {
       }
       case 'exterior': {
         for (const x of [-14, 14]) L.esfera(x, 4.55, 29, 0.28, 'luzAmbar');
-        for (let x = -40; x <= 40; x += 4) L.cil(x, 0, 55.8, 2.7, 0.06, 'reja', 5);
+        for (let x = -40; x <= 40; x += 4) if (Math.abs(x) > 5) L.cil(x, 0, 55.8, 2.7, 0.06, 'reja', 5);
         L.caja(-3.6, 0, 24.3, -3, 4.2, 25, 'metal'); L.caja(3, 0, 24.3, 3.6, 4.2, 25, 'metal'); L.caja(-3.6, 4.2, 24.3, 3.6, 4.6, 25, 'metal');
         L.caja(-2, 0.01, 26, 2, 0.03, 50, 'luzBlanca'); // marcas del camino
         for (let z = 28; z < 50; z += 4) L.caja(-0.1, 0.02, z, 0.1, 0.04, z + 1.5, 'luzAmbar');
+        // zona de estacionamiento del prólogo (pintada sobre la explanada)
+        { const E = VEHICULO_ESTACIONAR;
+          L.caja(E.x - 1.3, 0.015, E.z - 3.1, E.x - 1.15, 0.045, E.z + 3.1, 'luzBlanca');
+          L.caja(E.x + 1.15, 0.015, E.z - 3.1, E.x + 1.3, 0.045, E.z + 3.1, 'luzBlanca');
+          L.caja(E.x - 1.3, 0.015, E.z + 2.95, E.x + 1.3, 0.045, E.z + 3.1, 'luzBlanca');
+          L.cil(E.x - 2.4, 0, E.z + 3.6, 1.5, 0.06, 'metal', 6); L.esfera(E.x - 2.4, 1.55, E.z + 3.6, 0.1, 'luzTurq');
+          const cartelP = pantallaTex(256, 96, (c, w, h) => { c.fillStyle = '#0e2a30'; c.fillRect(0, 0, w, h); c.strokeStyle = '#2ab7bd'; c.lineWidth = 4; c.strokeRect(4, 4, w - 8, h - 8); c.fillStyle = '#f0f0e8'; c.font = 'bold 40px sans-serif'; c.textAlign = 'center'; c.fillText('ESTACIONAMIENTO', w / 2, 44); c.fillStyle = '#e5a84b'; c.font = '22px sans-serif'; c.fillText('CES-07 · VISITANTES', w / 2, 76); });
+          const cpm = new THREE.Mesh(new THREE.PlaneGeometry(2.4, 0.9), new THREE.MeshBasicMaterial({ map: cartelP.tex, toneMapped: false }));
+          cpm.position.set(E.x - 2.4, 1.15, E.z + 3.6); g.add(cpm);
+        }
         break;
       }
+    }
+  }
+
+  /** Carretera del prólogo: cinta de asfalto continua, líneas de borde, marcas centrales y señalización. */
+  private decorarCamino(id: string, L: Lote, g: THREE.Group): void {
+    void L;
+    const enZona = (z: number) => zonaCaminoDe(z) === id;
+    let s0 = CAMINO_LONG, s1 = 0;
+    for (let s = 0; s <= CAMINO_LONG + 0.01; s += 1) if (enZona(puntoCamino(s).z)) { s0 = Math.min(s0, s); s1 = Math.max(s1, s); }
+    if (s1 <= s0) return;
+    const desde = Math.max(0, s0 - 4), hasta = Math.min(CAMINO_LONG, s1 + 4);
+    const muestra = (s: number) => puntoCamino(s);
+    const n = Math.max(2, Math.ceil((hasta - desde) / 2.4));
+    const HALF = 3.3;
+    // calzada (asfalto) + líneas de borde continuas (una sola geometría por elemento)
+    const carril = (offA: number, offB: number, mat: THREE.Material): THREE.Mesh => {
+      const pos: number[] = [], uv: number[] = [], idx: number[] = [];
+      for (let i = 0; i <= n; i++) {
+        const m = muestra(desde + ((hasta - desde) * i) / n), px = -m.tz, pz = m.tx;
+        pos.push(m.x + px * offA, 0.02, m.z + pz * offA, m.x + px * offB, 0.02, m.z + pz * offB);
+        uv.push(i / n, 0, i / n, 1);
+        if (i > 0) { const a = (i - 1) * 2; idx.push(a, a + 1, a + 2, a + 1, a + 3, a + 2); }
+      }
+      const geo = new THREE.BufferGeometry();
+      geo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); geo.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2)); geo.setIndex(idx); geo.computeVertexNormals();
+      const mesh = new THREE.Mesh(geo, mat); mesh.matrixAutoUpdate = false; g.add(mesh); return mesh;
+    };
+    const asfMat = new THREE.MeshLambertMaterial({ color: 0x4a5358, map: textura('asfalto') });
+    asfMat.map!.wrapS = THREE.RepeatWrapping; asfMat.map!.repeat.set(1, (hasta - desde) / 7);
+    carril(-HALF, HALF, asfMat);
+    const lineaMat = new THREE.MeshBasicMaterial({ color: 0xd8dfe0 });
+    carril(-3.02, -2.9, lineaMat); carril(2.9, 3.02, lineaMat);
+    // marcas centrales discontinuas
+    const marcas = Math.floor((hasta - desde) / 6.5);
+    if (marcas > 0) {
+      const dash = new THREE.InstancedMesh(new THREE.BoxGeometry(0.16, 0.02, 2.3), new THREE.MeshBasicMaterial({ color: 0xe5a84b }), marcas);
+      const M4 = new THREE.Matrix4(), q = new THREE.Quaternion(), e = new THREE.Euler();
+      for (let i = 0; i < marcas; i++) {
+        const m = muestra(desde + (i + 0.5) * ((hasta - desde) / marcas));
+        e.set(0, Math.atan2(m.tx, m.tz), 0); q.setFromEuler(e);
+        M4.compose(new THREE.Vector3(m.x, 0.03, m.z), q, new THREE.Vector3(1, 1, 1)); dash.setMatrixAt(i, M4);
+      }
+      dash.matrixAutoUpdate = false; g.add(dash);
+    }
+    // señalización: panel en un poste, mirando a la calzada
+    const textos: Record<string, string[]> = {
+      sendero: ['C-03 · ACCESO ANTIGUO', 'CARRETERA SINÚ', 'CES-07 →'],
+      carretera: ['CURVAS · REDUZCA LA VELOCIDAD', 'CARRETERA SINÚ · C-02', 'CES-07 · 4 km'],
+      camino: ['CES-07 · CENTRO EXPERIMENTAL', 'ZONA DE ESTACIONAMIENTO', 'ACCESO CONTROLADO'],
+    };
+    const lista = textos[id] ?? ['CES-07'];
+    const pasoSenal = Math.max(30, (hasta - desde) / (lista.length + 0.4));
+    for (let i = 0; i < lista.length; i++) {
+      const s = Math.min(hasta - 6, desde + 8 + i * pasoSenal), m = muestra(s), lado = i % 2 ? 1 : -1, px = -m.tz, pz = m.tx;
+      const sx = m.x + px * lado * 5.1, sz = m.z + pz * lado * 5.1;
+      L.cil(sx, 0, sz, 2.7, 0.07, 'metal', 6);
+      const tex = pantallaTex(512, 160, (c, w, h) => {
+        c.fillStyle = '#12343b'; c.fillRect(0, 0, w, h); c.strokeStyle = '#e5a84b'; c.lineWidth = 6; c.strokeRect(6, 6, w - 12, h - 12);
+        c.fillStyle = '#f0f0e8'; c.font = 'bold 46px sans-serif'; c.textAlign = 'center'; c.fillText(lista[i]!.slice(0, 26), w / 2, 72);
+        c.fillStyle = '#e5a84b'; c.font = '26px sans-serif'; c.fillText('CES-07 · ZONA DE SEGURIDAD', w / 2, 124);
+      });
+      const panel = new THREE.Mesh(new THREE.PlaneGeometry(3.1, 1.0), new THREE.MeshBasicMaterial({ map: tex.tex, toneMapped: false, side: THREE.DoubleSide }));
+      panel.position.set(sx, 2.05, sz);
+      panel.rotation.y = Math.atan2(-px * lado, -pz * lado);
+      g.add(panel);
     }
   }
 
@@ -651,7 +779,7 @@ export class Mundo {
     if (this.siluetaMat) return;
     this.siluetaMat = new THREE.MeshBasicMaterial({ color: 0x143e46, fog: true });
     for (const z of this.plano.zonas) {
-      if (z.id === 'exterior') continue;
+      if (z.id === 'exterior' || zonaCaminoDe(0) === z.id || z.id === 'camino' || z.id === 'carretera' || z.id === 'sendero') continue;
       const r = z.rects[0]; if (!r) continue; const alto = Math.max(3.2, z.y1 - z.y0);
       const m = new THREE.Mesh(new THREE.BoxGeometry(Math.abs(r[2] - r[0]) * 0.98, alto, Math.abs(r[3] - r[1]) * 0.98), this.siluetaMat);
       m.position.set((r[0] + r[2]) / 2, z.y0 + alto / 2, (r[1] + r[3]) / 2); m.matrixAutoUpdate = false; m.updateMatrix(); m.visible = false; m.name = 'silueta_' + z.id;
@@ -668,12 +796,19 @@ export class Mundo {
     const vis = new Set<string>(extra);
     if (zonaId) { for (const v of this.vecindad(zonaId, this.radio)) vis.add(v); }
     else ['atrio', 'vestibulo', 'exterior'].forEach((v) => vis.add(v));
+    for (const ap of this.apagadas) vis.delete(ap);
     for (const v of vis) this.construirZona(v); // bajo demanda: solo se construye lo que se va a ver
     this.zonas.forEach((g, k) => { g.visible = vis.has(k); if (vis.has(k)) this.vistoEn.set(k, this.reloj); });
     this.actualizarSiluetas(vis);
-    this.lluviaOn = (vis.has('exterior') || vis.has('vestibulo') || zonaId === 'atrio') && this.efectos >= 1;
+    this.lluviaOn = (vis.has('exterior') || vis.has('vestibulo') || zonaId === 'atrio' || zonaId === 'camino' || zonaId === 'carretera' || zonaId === 'sendero') && this.efectos >= 1;
     if (this.lluvia) this.lluvia.visible = this.lluviaOn;
   }
+
+  /** Zonas retiradas del mundo (p. ej. la carretera del prólogo tras entrar al CES-07): nunca se reconstruyen. */
+  private apagadas = new Set<string>();
+  excluirZonas(ids: readonly string[]): void { ids.forEach((id) => { this.apagadas.add(id); this.descargarZona(id); }); }
+  /** Vuelve a permitir las zonas excluidas (lo usa el modo de pruebas para revisitar la carretera). */
+  restaurarZonas(): void { this.apagadas.clear(); }
 
   setCalidad(c: 'baja' | 'media' | 'alta'): void {
     this.pool.forEach((l, i) => { l.visible = c === 'baja' ? i < 2 : true; });
@@ -684,9 +819,12 @@ export class Mundo {
   actualizar(dt: number, t: number, foco: THREE.Vector3, zonaActual: string | null): void {
     this.reloj += dt; this.tLimp -= dt;
     if (this.tLimp <= 0) { this.tLimp = 2; for (const [k, g] of [...this.zonas]) if (!g.visible && this.reloj - (this.vistoEn.get(k) ?? 0) > this.retardo) this.descargarZona(k); }
+    if (this.cielo) this.cielo.position.set(foco.x, 0, foco.z);
     for (const f of this.anim) f(t, dt);
     if (this.sombraSpot?.visible) { const sp = this.sombraSpot; sp.position.set(foco.x, foco.y + 3.1, foco.z); sp.target.position.set(foco.x, foco.y, foco.z); sp.target.updateMatrixWorld(); }
     if (this.polvo && this.efectos === 2) { this.polvo.visible = zonaActual === 'atrio' || zonaActual === null; if (this.polvo.visible) this.polvo.position.set(foco.x, Math.max(0, foco.y - 1), foco.z); this.polvo.rotation.y += dt * 0.03; }
+    // la lluvia sigue a la persona jugadora (también en la carretera del prólogo)
+    if (this.lluvia && this.lluviaOn) this.lluvia.position.set(foco.x, 0, foco.z);
     for (const p of this.puertas.values()) {
       const objetivo = p.abierta ? 1 : 0;
       p.t += Math.sign(objetivo - p.t) * Math.min(Math.abs(objetivo - p.t), dt * 1.2);

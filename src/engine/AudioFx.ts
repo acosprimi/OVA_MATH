@@ -66,7 +66,7 @@ export class AudioFx {
   /** Suspende o reanuda el contexto (pestaña oculta, bitácora, etc.) para ahorrar batería. */
   suspender(v: boolean): void { if (!this.ctx) return; try { if (v && this.ctx.state === 'running') void this.ctx.suspend(); else if (!v && this.ctx.state === 'suspended' && this.estado === 'activo') void this.ctx.resume(); } catch { /* sin audio */ } }
   /** Zona actual: la lluvia se oye con fuerza en el exterior y amortiguada dentro. */
-  setZona(z: string | null): void { if (!this.ctx) return; const v = z === 'exterior' ? 0.12 : z === 'vestibulo' ? 0.05 : z === 'atrio' ? 0.025 : 0; this.gLluvia.gain.setTargetAtTime(this.efectos ? v * this.k('ambiente') : 0, this.ctx.currentTime, 0.4); }
+  setZona(z: string | null): void { if (!this.ctx) return; const v = z === 'exterior' || z === 'camino' || z === 'carretera' || z === 'sendero' ? 0.12 : z === 'vestibulo' ? 0.05 : z === 'atrio' ? 0.025 : 0; this.gLluvia.gain.setTargetAtTime(this.efectos ? v * this.k('ambiente') : 0, this.ctx.currentTime, 0.4); }
   rumble(vel: number): void { if (!this.ctx) return; this.gRiel.gain.setTargetAtTime(this.efectos ? Math.min(0.4, vel * 0.04) * this.k('maquinaria') : 0, this.ctx.currentTime, 0.1); }
 
   private tono(f0: number, f1: number, dur: number, tipo: OscillatorType = 'sine', vol = 0.3, ret = 0): void {
