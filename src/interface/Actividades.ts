@@ -5,11 +5,17 @@ import { calcular, formatear } from '../pedagogy/MathEngine';
 import { generarRetos, verificarReto, type Reto, type Habilidad } from '../pedagogy/Retos';
 import { Bus } from '../core/Bus';
 import { abrirAsistente, campoNumero, multiple, opciones, ordenar, selector, textoLibre, type CtxAsistente, type Paso } from './Asistente';
+export type { Paso, CtxAsistente };
 import { h, esc } from './Dom';
 import { geometria, svgGrafica, tablaHtml } from './Graficas';
 import { DOCUMENTOS, type Doc } from '../narrative/Historia';
 
-/** Actividades variadas (exploración, construcción, experimentación, interpretación y argumentación) – Doc. 2 §4 y §9. */
+/**
+ * Actividades del CES-07. Desde la revisión pedagógica, cada habitación tiene UNA MISIÓN principal interactiva
+ * (jugar ES la actividad: manipular, ordenar, construir, experimentar) y las comprobaciones breves aparecen solo
+ * cuando aportan. Los ejercicios adicionales quedaron como PRÁCTICAS OPCIONALES (en los terminales de cada sala,
+ * en la consola de cada máquina y en el Centro de conocimiento / modo 2D).
+ */
 export interface Hooks { registro: (i: number) => void; tanques: (v: number[]) => void }
 type Ctx = CtxAsistente;
 
@@ -39,28 +45,23 @@ export function mostrarDoc(ctx: Ctx, id: string): Promise<void> {
   return modal(ctx, d.titulo, html, 'Guardar en la bitácora de documentos');
 }
 
-/* ======================= CAPÍTULO 1 · ARCHIVO ======================= */
+/* ======================= CAPÍTULO 1 · ARCHIVO — Misión: recuperar y organizar los módulos de datos ======================= */
 export function arOrganizar(ctx: Ctx, hk: Hooks): Paso[] {
   let ord: ReturnType<typeof ordenar>;
-  let sA: ReturnType<typeof selector>, sB: ReturnType<typeof selector>, sC: ReturnType<typeof selector>;
   return [
     {
-      id: 'vars', titulo: 'Reconocer variables y unidades', seccion: 'datos',
-      intro: 'El terminal 1 muestra una tabla sin encabezados. Antes de reorganizarla, identifica qué representa cada columna.',
-      render: (host) => { host.innerHTML = `<div class="datos-ref"><b>Fragmento recuperado</b><table class="tabla"><thead><tr><th>¿?</th><th>¿?</th><th>¿?</th></tr></thead><tbody><tr><td>${dias[0]}</td><td>${f(R[0]!.nivel)}</td><td>m</td></tr><tr><td>${dias[1]}</td><td>${f(R[1]!.nivel)}</td><td>m</td></tr></tbody></table></div>`; sA = selector(host, 'Variable independiente (la que se fija o avanza sola)', ['Día de la semana', 'Nivel del agua', 'Unidad']); sB = selector(host, 'Variable dependiente (la que se mide)', ['Día de la semana', 'Nivel del agua', 'Unidad']); sC = selector(host, 'Unidad del nivel', ['centímetros (cm)', 'metros (m)', 'kilómetros (km)', 'metros por día (m/día)']); },
-      verificar: () => {
-        if (sA.valor() < 0 || sB.valor() < 0 || sC.valor() < 0) return { ok: false, msg: 'Completa las tres selecciones.' };
-        const m: string[] = [];
-        if (sA.valor() !== 0) m.push('La variable independiente es la que avanza por sí sola: el <b>día</b>.');
-        if (sB.valor() !== 1) m.push('La variable dependiente es la que se mide cada día: el <b>nivel del agua</b>.');
-        if (sC.valor() !== 1) m.push('El nivel es una longitud y los valores (2,4; 3,3…) son del orden de metros: la unidad es <b>m</b>. «m/día» sería una tasa, no un nivel.');
-        return m.length ? { ok: false, msg: m.join(' ') } : { ok: true, msg: 'El tiempo (día) es la variable independiente y el nivel (en metros) depende del día.' };
+      id: 'demo', titulo: 'Cómo se lee un módulo de datos', seccion: 'datos', boton: 'Comenzar ▶',
+      intro: 'Los siete módulos de datos llegaron desordenados por el cierre. Cada uno guarda <b>dos variables</b>: el <b>día</b> (el tiempo avanza solo: variable independiente) y el <b>nivel del agua</b> en <b>metros</b> (lo que se mide: variable dependiente).',
+      render: (host) => {
+        host.innerHTML = `<div class="datos-ref"><b>Un módulo organizado</b><table class="tabla"><thead><tr><th>Día</th><th>Nivel</th><th>Unidad</th></tr></thead><tbody><tr><td>${dias[0]}</td><td>${f(R[0]!.nivel)}</td><td>m</td></tr><tr><td>…</td><td>…</td><td>m</td></tr></tbody></table></div>`;
+        host.append(h('div', { class: 'pool', html: `<span class="tarjeta sel">${dias[0]}<br><b>${f(R[0]!.nivel)} m</b></span>` }),
+          h('p', { class: 'nota' }, `Ejemplo: el módulo de ${dias[0].toLowerCase()} va primero, en la posición «Día 1». La semana corre de lunes a domingo.`));
       },
-      pistas: ['Pregúntate cuál de las dos cosas cambia «porque pasa el tiempo» y cuál se mide.', 'Los niveles son de pocos metros, no de centímetros ni kilómetros.'],
+      verificar: () => ({ ok: true, msg: 'Coloca el resto de los módulos: cada acierto restaura un espacio del tablero del atrio.' }),
     },
     {
-      id: 'orden', titulo: 'Reorganizar los siete registros', seccion: 'datos',
-      intro: 'Los siete registros llegaron desordenados. Colócalos en orden cronológico; cada acierto restaura un espacio del tablero del atrio.',
+      id: 'orden', titulo: 'Recuperar y organizar los siete registros', seccion: 'datos',
+      intro: 'Toca una tarjeta y luego la posición donde va. Mover tarjetas es libre: nada se cuenta como error; solo se comprueba al final.',
       render: (host) => { ord = ordenar(host, R.map((r) => `${r.dia}<br><b>${f(r.nivel)} m</b>`), R.map((_, i) => `Día ${i + 1}`), 5); },
       verificar: () => {
         const c = ord.colocadas(); let bien = 0; const mal: number[] = [];
@@ -68,13 +69,14 @@ export function arOrganizar(ctx: Ctx, hk: Hooks): Paso[] {
         ctx.estado.guardar();
         if (c.some((v) => v === null)) return { ok: false, msg: `Hay posiciones vacías. Registros restaurados: ${bien}/7.` };
         if (bien < 7) return { ok: false, msg: `Registros restaurados: ${bien}/7. Revisa las posiciones ${mal.join(', ')}: el orden debe seguir la semana, de lunes a domingo.` };
-        return { ok: true, msg: `Los siete registros quedaron organizados por día, valor y unidad (m). ${tablaHtml(ds)}` };
+        return { ok: true, msg: `Los siete módulos quedaron organizados por día, valor y unidad (m). ${tablaHtml(ds)}` };
       },
       pistas: ['Cada tarjeta indica su día. La primera posición es el lunes.', 'Si dudas del orden de los días, consúltalo en la bitácora (sección «Lectura de tablas y datos»).'],
     },
   ];
 }
 
+/* ---------- Prácticas opcionales del archivo (terminales 2 y 3) ---------- */
 export function arComparar(ctx: Ctx): Paso[] {
   const bad = 3, desv = 0.5;
   const vals = R.map((r, i) => (i === bad ? Math.round((r.nivel + desv) * 10) / 10 : r.nivel));
@@ -153,31 +155,89 @@ export function arEstimacion(ctx: Ctx): Paso[] {
   ];
 }
 
-/* ======================= CAPÍTULO 2 · LABORATORIO ======================= */
-const antiguos = (): number[] => R.map((r, i) => (i < 3 ? r.nivel : Math.round((2.6 + (r.nivel - 2.6) * 0.55 + (i === 3 ? 0.5 : 0)) * 10) / 10));
-
+/* ======================= CAPÍTULO 2 · LABORATORIO — Misión: construir la gráfica punto por punto ======================= */
 export function labMesa(ctx: Ctx): Paso[] {
   const mia: (number | null)[] = new Array(7).fill(null);
-  let sx: ReturnType<typeof selector>, sy: ReturnType<typeof selector>, su: ReturnType<typeof selector>, esc_: ReturnType<typeof opciones>, rz: ReturnType<typeof opciones>;
   const orden: number[] = [];
   const g0 = geometria({ ds, yMin: 2, yMax: 4 });
+  /** Los controles de la mesa: se reutilizan en la demostración y en el trazado. */
+  const mesa = (host: HTMLElement, diaRef: { v: number }, fijar: (v: number) => void, pintar: () => void) => {
+    const plot = h('div', { class: 'plot' }), chips = h('div', { class: 'chips' }), tab = h('div', { class: 'datos-ref' });
+    const num = h('input', { class: 'campo corto', type: 'text', inputmode: 'decimal', 'aria-label': 'Valor del día seleccionado', placeholder: '0,0' }) as HTMLInputElement;
+    const repintarChips = () => { chips.innerHTML = ''; dias.forEach((dd, i) => chips.append(h('button', { type: 'button', class: `chip ${i === diaRef.v ? 'sel' : ''} ${mia[i] !== null ? 'hecho' : ''}`, onclick: () => { diaRef.v = i; pintar(); } }, dd.slice(0, 3)))); };
+    // Arrastre directo: se toca/arrastra el punto del día más cercano en X y la altura sigue al dedo con ajuste a la cuadrícula de 0,1 m
+    // (el ajuste es solo de rejilla: nunca se acerca a la respuesta correcta). Mover no cuenta como intento; solo «Comprobar».
+    plot.style.touchAction = 'none'; plot.style.cursor = 'ns-resize'; let arrastra = false;
+    const coord = (e: PointerEvent) => { const sv = plot.querySelector('svg'); if (!sv) return null; const r = sv.getBoundingClientRect(); return { vx: ((e.clientX - r.left) / r.width) * g0.w, vy: ((e.clientY - r.top) / r.height) * g0.h }; };
+    plot.addEventListener('pointerdown', (e) => { const c = coord(e); if (!c) return; arrastra = true; try { plot.setPointerCapture(e.pointerId); } catch { /* sin captura */ } diaRef.v = Math.max(0, Math.min(dias.length - 1, Math.round(((c.vx - g0.M.l) / g0.iw) * (dias.length - 1)))); fijar(g0.inv(c.vy)); });
+    plot.addEventListener('pointermove', (e) => { if (!arrastra) return; const c = coord(e); if (c) fijar(g0.inv(c.vy)); });
+    const soltar = () => { if (!arrastra) return; arrastra = false; const sig = mia.findIndex((v, i) => v === null && i > diaRef.v); if (sig >= 0) diaRef.v = sig; pintar(); };
+    plot.addEventListener('pointerup', soltar); plot.addEventListener('pointercancel', soltar);
+    plot.tabIndex = 0; plot.setAttribute('aria-label', 'Plano de calibración: arrastra el punto del día seleccionado o usa las flechas ↑ ↓');
+    plot.addEventListener('keydown', (e) => { if (e.key === 'ArrowUp' || e.key === 'ArrowDown') { e.preventDefault(); fijar((mia[diaRef.v] ?? 3) + (e.key === 'ArrowUp' ? 0.1 : -0.1)); } else if (e.key === 'ArrowLeft' || e.key === 'ArrowRight') { e.preventDefault(); diaRef.v = Math.max(0, Math.min(dias.length - 1, diaRef.v + (e.key === 'ArrowRight' ? 1 : -1))); pintar(); } });
+    num.addEventListener('change', () => { const t = num.value.replace(',', '.'); const v = Number(t); if (!Number.isNaN(v)) fijar(v); });
+    const stp = h('div', { class: 'stepper' }, h('button', { class: 'btn sec', type: 'button', onclick: () => fijar((mia[diaRef.v] ?? 3) - 0.1) }, '− 0,1'), num, h('span', null, 'm'), h('button', { class: 'btn sec', type: 'button', onclick: () => fijar((mia[diaRef.v] ?? 3) + 0.1) }, '+ 0,1'));
+    const base = () => { plot.innerHTML = svgGrafica({ ds, valores: mia, yMin: 2, yMax: 4, resaltar: [diaRef.v], sonda: { t: diaRef.v, nivel: mia[diaRef.v] ?? 2, registrado: mia[diaRef.v] !== null }, titulo: 'Plano de calibración' }); repintarChips(); tab.innerHTML = `<b>Tabla</b>${tablaHtml(ds)}`; num.value = mia[diaRef.v] === null ? '' : f(mia[diaRef.v]!); };
+    host.append(chips, h('div', { class: 'dos' }, tab, h('div', null, plot, stp)));
+    return { base };
+  };
   return [
     {
-      id: 'vars', titulo: 'Ejes y variables', seccion: 'plano',
-      intro: 'Antes de trazar, define qué va en cada eje del plano cartesiano.',
-      render: (host) => { host.innerHTML = vistaDatos(); sx = selector(host, 'Eje horizontal (x)', ['Día de la semana', 'Nivel del agua (m)']); sy = selector(host, 'Eje vertical (y)', ['Día de la semana', 'Nivel del agua (m)']); su = selector(host, 'Unidad que debe rotular el eje vertical', ['cm', 'm', 'm/día']); },
-      verificar: () => {
-        if (sx.valor() < 0 || sy.valor() < 0 || su.valor() < 0) return { ok: false, msg: 'Completa las tres selecciones.' };
-        const m: string[] = [];
-        if (sx.valor() !== 0 || sy.valor() !== 1) m.push('En una serie temporal el tiempo va en el eje horizontal y la magnitud medida en el vertical.');
-        if (su.valor() !== 1) m.push('Los niveles se expresan en metros (m).');
-        return m.length ? { ok: false, msg: m.join(' ') } : { ok: true, msg: 'Eje x: día (variable independiente). Eje y: nivel en metros (variable dependiente).' };
+      id: 'demo', titulo: 'Los ejes del plano', seccion: 'plano', boton: 'Ver la demostración ▶',
+      intro: 'En la mesa de trazado, el <b>eje horizontal (x)</b> es el día —el tiempo avanza solo— y el <b>eje vertical (y)</b> es el <b>nivel</b> en metros, con la misma escala para toda la gráfica (de 2,0 a 4,0 m).',
+      render: (host) => {
+        mia[0] = R[0]!.nivel; // demostración: el brazo coloca el primer punto como ejemplo
+        Bus.emit({ t: 'punto', dia: 0, nivel: mia[0]! });
+        const diaRef = { v: 0 };
+        const paso = mesa(host, diaRef, (v) => { mia[diaRef.v] = Math.max(2, Math.min(4, Math.round(v * 10) / 10)); Bus.emit({ t: 'punto', dia: diaRef.v, nivel: mia[diaRef.v]! }); }, () => { /* la demo se pinta una vez */ });
+        host.append(h('p', { class: 'nota' }, `Demostración: el punto del ${R[0]!.dia.toLowerCase()} quedó en ${f(mia[0]!)} m, exactamente donde lo indica la tabla, y el brazo robótico lo marcó en el tablero 3D. Continúa con los otros seis días.`));
+        paso.base();
       },
-      pistas: ['Las coordenadas se escriben (x, y) = (día, nivel).'],
+      verificar: () => ({ ok: true, msg: 'Ahora traza tú la serie completa: arrastra cada punto hasta la altura de su registro (la cuadrícula marca saltos de 0,1 m; también puedes usar los botones ± o escribir el valor).' }),
     },
     {
+      id: 'puntos', titulo: 'Ubicar los siete puntos', seccion: 'plano',
+      intro: 'Arrastra el punto de cada día hasta la altura de su registro de la tabla. El brazo robótico marca cada punto en el tablero 3D.',
+      render: (host) => {
+        const diaRef = { v: 0 };
+        let base: () => void = () => { /* se asigna a continuación */ };
+        ({ base } = mesa(host, diaRef, (v) => { mia[diaRef.v] = Math.max(2, Math.min(4, Math.round(v * 10) / 10)); Bus.emit({ t: 'punto', dia: diaRef.v, nivel: mia[diaRef.v]! }); base(); }, base));
+        base();
+      },
+      verificar: () => {
+        const falta = mia.map((v, i) => (v === null ? dias[i]!.slice(0, 3) : '')).filter(Boolean);
+        if (falta.length) return { ok: false, msg: `Faltan puntos: ${falta.join(', ')}.` };
+        const mal = mia.map((v, i) => ({ i, d: v! - R[i]!.nivel })).filter((x) => Math.abs(x.d) > 0.051);
+        const prev = intentosPrevios(ctx, 'lab_mesa', 'puntos');
+        if (mal.length) return { ok: false, msg: mal.map((x) => `${dias[x.i]} está ${x.d > 0 ? 'más alto' : 'más bajo'} que su registro${prev >= 2 ? ` (la tabla indica ${f(R[x.i]!.nivel)} m)` : ''}`).join('; ') + '. Compara con la tabla.' };
+        ctx.estado.evidencia('lab_mesa', 'puntos', mia.slice());
+        return { ok: true, msg: 'Los siete puntos coinciden con sus registros.' };
+      },
+      pistas: ['Usa la tabla: cada fila es un punto (día, nivel).', 'Si tocar el plano es poco preciso, usa los botones ±0,1 o escribe el valor.', 'Revisa primero los días marcados como más altos/bajos.'],
+    },
+    {
+      id: 'unir', titulo: 'Unir en orden cronológico', seccion: 'graficas',
+      intro: 'Toca los puntos en orden, de lunes a domingo, para trazar la línea de la serie.',
+      render: (host) => {
+        orden.length = 0; const plot = h('div', { class: 'plot' }), msg = h('p', { class: 'nota' });
+        const pintar = () => { plot.innerHTML = svgGrafica({ ds, valores: R.map((r) => r.nivel), clicable: true, linea: orden.slice(), yMin: 2, yMax: 4, resaltar: orden.slice() }); };
+        clicSvg(plot, (i) => { if (orden.includes(i)) return; if (i === orden.length) { orden.push(i); msg.textContent = ''; } else msg.textContent = `Ese no es el siguiente: la línea sigue el orden del tiempo. Toca ${dias[orden.length]}.`; pintar(); });
+        host.append(plot, msg, h('button', { class: 'btn sec', type: 'button', onclick: () => { orden.length = 0; msg.textContent = ''; pintar(); } }, 'Reiniciar unión')); pintar();
+      },
+      verificar: () => (orden.length === 7 ? { ok: true, msg: 'Unir los puntos en orden cronológico muestra cómo cambia el nivel a lo largo de la semana. La gráfica del laboratorio quedó calibrada.' } : { ok: false, msg: `Has unido ${orden.length}/7 puntos. Continúa con ${dias[orden.length]}.` }),
+      pistas: ['Empieza por el punto más a la izquierda.'],
+    },
+  ];
+}
+
+/** Práctica opcional del laboratorio: elegir escala y explicar la inconsistencia de la gráfica antigua. */
+export function labPractica(ctx: Ctx): Paso[] {
+  const antiguos = (): number[] => R.map((r, i) => (i < 3 ? r.nivel : Math.round((2.6 + (r.nivel - 2.6) * 0.55 + (i === 3 ? 0.5 : 0)) * 10) / 10));
+  let esc_: ReturnType<typeof opciones>, rz: ReturnType<typeof opciones>;
+  return [
+    {
       id: 'escala', titulo: 'Elegir la escala', seccion: 'graficas',
-      intro: `Los niveles van de ${f(res.minimo.nivel)} m a ${f(res.maximo.nivel)} m. Elige la escala vertical más apropiada.`,
+      intro: `Los niveles van de ${f(res.minimo.nivel)} m a ${f(res.maximo.nivel)} m. ¿Qué escala vertical representa la serie sin distorsión?`,
       render: (host) => {
         const opts = [
           { t: 'De 0 a 10 m, marcas cada 2 m', prev: [0, 10, 2] }, { t: 'De 2,0 a 4,0 m, marcas cada 0,5 m (igualmente espaciadas)', prev: [2, 4, 0.5] },
@@ -194,55 +254,6 @@ export function labMesa(ctx: Ctx): Paso[] {
       pistas: ['La escala debe incluir todos los valores y tener la misma separación entre marcas.'],
     },
     {
-      id: 'puntos', titulo: 'Ubicar los siete puntos', seccion: 'plano',
-      intro: 'Arrastra con el dedo o el ratón el punto de cada día hasta la altura de su registro (la cuadrícula marca saltos de 0,1 m). Para ajustes finos usa los botones ± o escribe el valor.',
-      render: (host) => {
-        let dia = 0; const plot = h('div', { class: 'plot' }), chips = h('div', { class: 'chips' }), tab = h('div', { class: 'datos-ref' });
-        const num = h('input', { class: 'campo corto', type: 'text', inputmode: 'decimal', 'aria-label': 'Valor del día seleccionado', placeholder: '0,0' }) as HTMLInputElement;
-        const fijar = (v: number) => { mia[dia] = Math.max(2, Math.min(4, Math.round(v * 10) / 10)); Bus.emit({ t: 'punto', dia, nivel: mia[dia]! }); pintar(); };
-        const pintar = () => {
-          plot.innerHTML = svgGrafica({ ds, valores: mia, yMin: 2, yMax: 4, resaltar: [dia], sonda: { t: dia, nivel: mia[dia] ?? 2, registrado: mia[dia] !== null }, titulo: 'Plano de calibración' });
-          chips.innerHTML = ''; dias.forEach((dd, i) => chips.append(h('button', { type: 'button', class: `chip ${i === dia ? 'sel' : ''} ${mia[i] !== null ? 'hecho' : ''}`, onclick: () => { dia = i; pintar(); } }, dd.slice(0, 3))));
-          tab.innerHTML = `<b>Tabla</b>${tablaHtml(ds, undefined)}`; num.value = mia[dia] === null ? '' : f(mia[dia]!);
-        };
-        // Arrastre directo: se toca/arrastra el punto del día más cercano en X y la altura sigue al dedo con ajuste a la cuadrícula de 0,1 m
-        // (el ajuste es solo de rejilla: nunca se acerca a la respuesta correcta). Mover no cuenta como intento; solo «Comprobar».
-        plot.style.touchAction = 'none'; plot.style.cursor = 'ns-resize'; let arrastra = false;
-        const coord = (e: PointerEvent) => { const sv = plot.querySelector('svg'); if (!sv) return null; const r = sv.getBoundingClientRect(); return { vx: ((e.clientX - r.left) / r.width) * g0.w, vy: ((e.clientY - r.top) / r.height) * g0.h }; };
-        plot.addEventListener('pointerdown', (e) => { const c = coord(e); if (!c) return; arrastra = true; try { plot.setPointerCapture(e.pointerId); } catch { /* sin captura */ } dia = Math.max(0, Math.min(dias.length - 1, Math.round(((c.vx - g0.M.l) / g0.iw) * (dias.length - 1)))); fijar(g0.inv(c.vy)); });
-        plot.addEventListener('pointermove', (e) => { if (!arrastra) return; const c = coord(e); if (c) fijar(g0.inv(c.vy)); });
-        const soltar = () => { if (!arrastra) return; arrastra = false; const sig = mia.findIndex((v, i) => v === null && i > dia); if (sig >= 0) dia = sig; pintar(); };
-        plot.addEventListener('pointerup', soltar); plot.addEventListener('pointercancel', soltar);
-        plot.tabIndex = 0; plot.setAttribute('aria-label', 'Plano de calibración: arrastra el punto del día seleccionado o usa las flechas ↑ ↓');
-        plot.addEventListener('keydown', (e) => { if (e.key === 'ArrowUp' || e.key === 'ArrowDown') { e.preventDefault(); fijar((mia[dia] ?? 3) + (e.key === 'ArrowUp' ? 0.1 : -0.1)); } else if (e.key === 'ArrowLeft' || e.key === 'ArrowRight') { e.preventDefault(); dia = Math.max(0, Math.min(dias.length - 1, dia + (e.key === 'ArrowRight' ? 1 : -1))); pintar(); } });
-        num.addEventListener('change', () => { const t = num.value.replace(',', '.'); const v = Number(t); if (!Number.isNaN(v)) fijar(v); });
-        const stp = h('div', { class: 'stepper' }, h('button', { class: 'btn sec', type: 'button', onclick: () => fijar((mia[dia] ?? 3) - 0.1) }, '− 0,1'), num, h('span', null, 'm'), h('button', { class: 'btn sec', type: 'button', onclick: () => fijar((mia[dia] ?? 3) + 0.1) }, '+ 0,1'));
-        host.append(chips, h('div', { class: 'dos' }, tab, h('div', null, plot, stp))); pintar();
-      },
-      verificar: () => {
-        const falta = mia.map((v, i) => (v === null ? dias[i]!.slice(0, 3) : '')).filter(Boolean);
-        if (falta.length) return { ok: false, msg: `Faltan puntos: ${falta.join(', ')}.` };
-        const mal = mia.map((v, i) => ({ i, d: v! - R[i]!.nivel })).filter((x) => Math.abs(x.d) > 0.051);
-        const prev = intentosPrevios(ctx, 'lab_mesa', 'puntos');
-        if (mal.length) return { ok: false, msg: mal.map((x) => `${dias[x.i]} está ${x.d > 0 ? 'más alto' : 'más bajo'} que su registro${prev >= 2 ? ` (la tabla indica ${f(R[x.i]!.nivel)} m)` : ''}`).join('; ') + '. Compara con la tabla.' };
-        ctx.estado.evidencia('lab_mesa', 'puntos', mia.slice());
-        return { ok: true, msg: 'Los siete puntos coinciden con sus registros.' };
-      },
-      pistas: ['Usa la tabla: cada fila es un punto (día, nivel).', 'Si tocar el plano es poco preciso, usa los botones ±0,1 o escribe el valor.', 'Revisa primero los días marcados como más altos/bajos.'],
-    },
-    {
-      id: 'unir', titulo: 'Unir en orden cronológico', seccion: 'graficas',
-      intro: 'Toca los puntos en orden, de lunes a domingo, para trazar la línea.',
-      render: (host) => {
-        orden.length = 0; const plot = h('div', { class: 'plot' }), msg = h('p', { class: 'nota' });
-        const pintar = () => { plot.innerHTML = svgGrafica({ ds, valores: R.map((r) => r.nivel), clicable: true, linea: orden.slice(), yMin: 2, yMax: 4, resaltar: orden.slice() }); };
-        clicSvg(plot, (i) => { if (orden.includes(i)) return; if (i === orden.length) { orden.push(i); msg.textContent = ''; } else msg.textContent = `Ese no es el siguiente: la línea sigue el orden del tiempo. Toca ${dias[orden.length]}.`; pintar(); });
-        host.append(plot, msg, h('button', { class: 'btn sec', type: 'button', onclick: () => { orden.length = 0; msg.textContent = ''; pintar(); } }, 'Reiniciar unión')); pintar();
-      },
-      verificar: () => (orden.length === 7 ? { ok: true, msg: 'Unir los puntos en orden cronológico muestra cómo cambia el nivel a lo largo de la semana.' } : { ok: false, msg: `Has unido ${orden.length}/7 puntos. Continúa con ${dias[orden.length]}.` }),
-      pistas: ['Empieza por el punto más a la izquierda.'],
-    },
-    {
       id: 'comparar', titulo: 'Detectar la inconsistencia', seccion: 'graficas',
       intro: 'Compara tu gráfica con la representación antigua del laboratorio y explica por qué podía engañar.',
       render: (host) => {
@@ -254,7 +265,7 @@ export function labMesa(ctx: Ctx): Paso[] {
       },
       verificar: () => {
         const v = rz.valor(); if (v === null) return { ok: false, msg: 'Elige una explicación.' };
-        ctx.estado.evidencia('lab_mesa', 'inconsistencia', v);
+        ctx.estado.evidencia('lab_extra', 'inconsistencia', v);
         return v === 0 ? { ok: true, msg: 'Una gráfica puede parecer correcta y aun así representar mal los datos: sin escala constante y sin verificar contra la tabla se distorsiona la historia que cuentan.' } : { ok: false, msg: 'Observa la gráfica antigua: ¿qué ocurre con las marcas del eje vertical y con el punto del jueves?' };
       },
       pistas: ['Fíjate en la distancia vertical entre miércoles–jueves–viernes en la gráfica antigua.'],
@@ -262,7 +273,7 @@ export function labMesa(ctx: Ctx): Paso[] {
   ];
 }
 
-/* ======================= CAPÍTULO 3 · CÁMARA HIDRÁULICA ======================= */
+/* ======================= CAPÍTULO 3 · CÁMARA HIDRÁULICA — Misión: controlar válvulas y producir tendencias ======================= */
 const diasHip = ['Lunes', 'Martes', 'Miércoles', 'Jueves', 'Viernes'];
 const serieHip = (v: number[]): Dataset => ({ ...SERIE_MANTENIMIENTO, id: 'hipotetica', registros: v.map((nivel, i) => ({ dia: diasHip[i]!, nivel })) });
 
@@ -282,45 +293,123 @@ export const EXPERIMENTOS: ExpDef[] = [
     explica: ['El máximo es un valor; puede alcanzarse en más de un día.', 'Un máximo no puede repetirse.', 'El máximo siempre ocurre al final.'], correcta: 0, resultado: 'El máximo es el mayor VALOR de la serie; el día en que ocurre puede repetirse.', ayudas: ['Haz que dos depósitos distintos lleguen al mismo nivel más alto.'] },
 ];
 
+/** Controles de válvulas + gráfica sincronizada (se reutilizan en la misión y en los experimentos opcionales). */
+function consolaHid(host: HTMLElement, v: number[], hk: Hooks, crit?: (v: number[]) => string[]): void {
+  const plot = h('div', { class: 'plot' }), lista = h('ul', { class: 'criterios' }), tab = h('div', { class: 'datos-ref' }), ctl = h('div', { class: 'controles' });
+  const pintar = () => {
+    plot.innerHTML = svgGrafica({ ds: serieHip(v), valores: v, linea: true, yMin: 0, yMax: 5, paso: 1, etiquetasValor: true, titulo: 'Serie hipotética', ejes: true });
+    if (crit) lista.innerHTML = crit(v).map((c) => `<li class="${c.startsWith('✔') ? 'si' : 'no'}">${c}</li>`).join('');
+    tab.innerHTML = `<b>Tabla (hipotética)</b>${tablaHtml(serieHip(v), v)}`; hk.tanques(v.map((x) => x / 5));
+  };
+  v.forEach((val, i) => { const r = h('input', { type: 'range', min: '0', max: '5', step: '0.5', value: String(val), class: 'rango', 'aria-label': `Válvula del depósito de ${diasHip[i]}` }) as HTMLInputElement; const lab = h('output', null, f(val)); r.addEventListener('input', () => { v[i] = Number(r.value); lab.textContent = f(v[i]!); pintar(); }); ctl.append(h('label', { class: 'dep' }, h('span', null, diasHip[i]!.slice(0, 3)), r, lab, h('small', null, 'm'))); });
+  host.append(ctl, h('div', { class: 'dos' }, tab, plot));
+  if (crit) { host.append(h('p', { class: 'enun' }, 'Condiciones del experimento:')); host.append(lista); }
+  pintar();
+}
+
+/** Misión principal de la cámara hidráulica: una sola consola con tres tendencias progresivas. */
+export function hidMision(ctx: Ctx, hk: Hooks): Paso[] {
+  const v = [2, 2, 2, 2, 2];
+  const retos = [EXPERIMENTOS[0]!, EXPERIMENTOS[1]!, EXPERIMENTOS[2]!];
+  const pasos: Paso[] = [{
+    id: 'demo', titulo: 'La consola de válvulas', seccion: 'graficas', boton: 'Abrir válvulas ▶',
+    intro: `Cada válvula controla el nivel de un depósito (de 0 a 5 m). La tabla, la gráfica y los <b>depósitos 3D</b> de la cámara se actualizan juntos. 🔒 Los registros originales están protegidos: aquí solo se usan series <b>hipotéticas</b>.`,
+    render: (host) => { consolaHid(host, v, hk); host.append(h('p', { class: 'nota' }, 'Mueve las válvulas con libertad y observa cómo responde la línea: eso es lo que hará la serie real del circuito.')); },
+    verificar: () => ({ ok: true, msg: 'Ahora reproduce tres tendencias concretas. La lista de condiciones te dirá lo que falta; nada de lo que muevas cuenta como error.' }),
+  }];
+  retos.forEach((e, k) => pasos.push({
+    id: `reto${k}`, titulo: `Tendencia ${k + 1}: ${e.titulo}`, seccion: 'variaciones',
+    intro: `<b>Objetivo:</b> ${e.objetivo}`,
+    render: (host) => consolaHid(host, v, hk, e.criterios),
+    verificar: () => {
+      if (!e.cumple(v)) return { ok: false, msg: 'Todavía no cumple todas las condiciones (revisa la lista con ✖).' };
+      ctx.estado.evidencia('hid_1', `serie${k}`, v.slice());
+      return { ok: true, msg: e.resultado };
+    },
+    pistas: e.ayudas,
+  }));
+  return pasos;
+}
+
+/** Experimento opcional (ciclo completo predicción → modificación → observación → explicación). */
 export function hidExperimento(ctx: Ctx, hk: Hooks, n: number): Paso[] {
   const e = EXPERIMENTOS[n]!, v = [2, 2, 2, 2, 2];
   let pred: ReturnType<typeof opciones>, expl: ReturnType<typeof opciones>;
   return [
     {
       id: 'predice', titulo: 'Predicción', seccion: 'variaciones',
-      intro: `<b>${e.titulo}.</b> ${e.objetivo}<div class="candado">🔒 Registros originales protegidos: ${R.map((r) => f(r.nivel)).join(' · ')} m. Aquí solo se usa una <b>serie hipotética</b>.</div><b>Antes de tocar los depósitos:</b> ¿qué crees que mostrará la gráfica?`,
+      intro: `<b>${e.titulo}.</b> ${e.objetivo}<div class="candado">🔒 Registros originales protegidos: aquí solo se usa una <b>serie hipotética</b>.</div><b>Antes de tocar los depósitos:</b> ¿qué crees que mostrará la gráfica?`,
       render: (host) => { pred = opciones(host, 'Predicción', e.pred); },
       verificar: () => { const p = pred.valor(); if (p === null) return { ok: false, msg: 'Elige una predicción para continuar.' }; ctx.estado.evidencia(e.id, 'prediccion', e.pred[p]); return { ok: true, msg: 'Predicción registrada. Ahora modifica la serie y observa.' }; },
     },
     {
       id: 'modifica', titulo: 'Modificar y observar', seccion: 'graficas',
       intro: 'Mueve los controles de cada depósito (0 a 5 m). La tabla, la gráfica y los depósitos 3D de la cámara se actualizan juntos.',
-      render: (host) => {
-        const plot = h('div', { class: 'plot' }), crit = h('ul', { class: 'criterios' }), tab = h('div', { class: 'datos-ref' }), ctl = h('div', { class: 'controles' });
-        const pintar = () => {
-          plot.innerHTML = svgGrafica({ ds: serieHip(v), valores: v, linea: true, yMin: 0, yMax: 5, paso: 1, etiquetasValor: true, titulo: 'Serie hipotética', ejes: true });
-          crit.innerHTML = e.criterios(v).map((c) => `<li class="${c.startsWith('✔') ? 'si' : 'no'}">${c}</li>`).join('');
-          tab.innerHTML = `<b>Tabla (hipotética)</b>${tablaHtml(serieHip(v), v)}`; hk.tanques(v.map((x) => x / 5));
-        };
-        v.forEach((val, i) => { const r = h('input', { type: 'range', min: '0', max: '5', step: '0.5', value: String(val), class: 'rango', 'aria-label': `Depósito de ${diasHip[i]}` }) as HTMLInputElement; const lab = h('output', null, f(val)); r.addEventListener('input', () => { v[i] = Number(r.value); lab.textContent = f(v[i]!); pintar(); }); ctl.append(h('label', { class: 'dep' }, h('span', null, diasHip[i]!.slice(0, 3)), r, lab, h('small', null, 'm'))); });
-        host.append(ctl, h('div', { class: 'dos' }, tab, plot), h('p', { class: 'enun' }, 'Condiciones del experimento:'), crit); pintar();
-      },
+      render: (host) => consolaHid(host, v, hk, e.criterios),
       verificar: () => e.cumple(v) ? (ctx.estado.evidencia(e.id, 'serie', v.slice()), { ok: true, msg: 'La configuración cumple las condiciones. Observa cómo quedó la línea y compárala con tu predicción.' }) : { ok: false, msg: 'Todavía no cumple todas las condiciones (revisa la lista con ✖).' },
       pistas: e.ayudas,
     },
     {
       id: 'explica', titulo: 'Comparar y explicar', seccion: 'variaciones',
-      intro: `Tu predicción fue: «<i>${'…'}</i>». Compara con lo que observaste y elige la explicación correcta.`,
-      render: (host) => { const p = ctx.estado.act(e.id).evidencias.prediccion as string | undefined; (host.parentElement?.querySelector('.intro') as HTMLElement).innerHTML = `Tu predicción fue: «<i>${esc(p ?? '—')}</i>». Compárala con lo que observaste y elige la explicación que describe el resultado.`; expl = opciones(host, 'Explicación', e.explica); },
+      intro: 'Compara tu predicción con lo que observaste y elige la explicación correcta.',
+      render: (host) => { const p = ctx.estado.act(e.id).evidencias.prediccion as string | undefined; const intro = host.parentElement?.querySelector('.intro') as HTMLElement | null; if (intro) intro.innerHTML = `Tu predicción fue: «<i>${esc(p ?? '—')}</i>». Compárala con lo que observaste y elige la explicación que describe el resultado.`; expl = opciones(host, 'Explicación', e.explica); },
       verificar: () => { const x = expl.valor(); if (x === null) return { ok: false, msg: 'Elige una explicación.' }; ctx.estado.evidencia(e.id, 'explicacion', e.explica[x]); return x === e.correcta ? { ok: true, msg: e.resultado } : { ok: false, msg: 'Esa explicación no coincide con lo que mostró la gráfica. Piensa en la condición que acabas de construir.' }; },
       pistas: ['Vuelve a mirar la tabla hipotética: ¿qué relación hay entre valores consecutivos?'],
     },
   ];
 }
 
-/* ======================= CAPÍTULO 4 · MANTENIMIENTO ======================= */
+/* ======================= CAPÍTULO 4 · MANTENIMIENTO — Misión: reparar el mecanismo con los módulos de variación ======================= */
 const clase = (d: number) => (d > 0.0001 ? 0 : d < -0.0001 ? 1 : 2);
 const nomClase = ['aumenta ↑', 'disminuye ↓', 'no cambia ＝'];
+
+export function mtMision(ctx: Ctx): Paso[] {
+  let ord: ReturnType<typeof ordenar>, o: ReturnType<typeof opciones>;
+  const idx = res.variaciones.indexOf(res.mayorAumento);
+  return [
+    {
+      id: 'demo', titulo: 'El mecanismo y sus módulos', seccion: 'variaciones', boton: 'Comenzar reparación ▶',
+      intro: 'La alimentación del circuito fue cortada a mano. Cada módulo del mecanismo codifica la <b>variación</b> de un intervalo de la serie: <b>valor final − valor inicial</b> (positivo = sube ↑ · negativo = baja ↓).',
+      render: (host) => {
+        const v0 = res.variaciones[0]!;
+        host.append(h('div', { class: 'pool', html: `<span class="tarjeta sel">Módulo ${String.fromCharCode(65 + res.variaciones.indexOf(v0))}<br><b>${fs(v0.delta)} m</b><br>${v0.delta > 0 ? '↑' : '↓'}</span>` }),
+          h('p', { class: 'nota' }, `Ejemplo: el primer intervalo es ${v0.desde} → ${v0.hasta} (${f(R[0]!.nivel)} → ${f(R[1]!.nivel)} m) y su variación es ${fs(v0.delta)} m.`));
+      },
+      verificar: () => ({ ok: true, msg: 'Coloca los seis módulos en el orden de la serie: cada acierto enciende interruptores, pistones y engranajes del panel 3D.' }),
+    },
+    {
+      id: 'modulos', titulo: 'Reconstruir la secuencia de módulos', seccion: 'variaciones',
+      intro: 'Toca un módulo y luego su posición. Mover módulos es libre; el mecanismo responde mientras trabajas.',
+      render: (host) => {
+        host.innerHTML = vistaDatos();
+        ord = ordenar(host, res.variaciones.map((v, k) => `Módulo ${String.fromCharCode(65 + k)}<br><b>${fs(v.delta)} m</b><br>${v.delta > 0 ? '↑' : '↓'}`), res.variaciones.map((v) => `${v.desde.slice(0, 3)} → ${v.hasta.slice(0, 3)}`), 11, () => { const n = ord.colocadas().filter((x) => x !== null).length; Bus.emit({ t: 'mt', n }); });
+      },
+      verificar: () => {
+        const c = ord.colocadas(); if (c.some((x) => x === null)) return { ok: false, msg: 'Faltan módulos por colocar.' };
+        const mal = c.map((x, i) => (x === i ? -1 : i)).filter((x) => x >= 0);
+        const prev = intentosPrevios(ctx, 'mt_mod', 'modulos');
+        if (mal.length) return { ok: false, msg: `${mal.length} módulo(s) no están en su posición. Calcula la diferencia de cada intervalo con la tabla (valor final − valor inicial) y busca el módulo con ese valor.${prev >= 2 ? ' Pista extra: el primer módulo es Lunes → Martes.' : ''}` };
+        Bus.emit({ t: 'mt', n: res.variaciones.length });
+        return { ok: true, msg: `Mecanismo restaurado: la secuencia de variaciones (${res.variaciones.map((v) => fs(v.delta)).join('; ')}) reproduce la serie completa.` };
+      },
+      pistas: ['El primer intervalo es Lunes → Martes: 2,8 − 2,4 = +0,4 m.', 'Los módulos con ↓ son los intervalos donde el nivel baja.'],
+    },
+    {
+      id: 'calibrar', titulo: 'Calibrar el medidor (comprobación breve)', seccion: 'extremos',
+      intro: 'El mecanismo arranca. Para fijar la aguja del medidor en su tope, indica el intervalo de <b>mayor aumento</b> de la serie.',
+      render: (host) => { host.innerHTML = vistaDatos(); o = opciones(host, 'Intervalo de mayor aumento', res.variaciones.map((v) => `${v.desde} → ${v.hasta}`)); },
+      verificar: () => {
+        const s = o.valor(); if (s === null) return { ok: false, msg: 'Elige un intervalo.' };
+        if (s !== idx) return { ok: false, msg: `Entre «${res.variaciones[s]!.desde} → ${res.variaciones[s]!.hasta}» hay ${fs(res.variaciones[s]!.delta)} m. Compara con las demás variaciones positivas.` };
+        ctx.estado.evidencia('mt_mod', 'mayor', `${res.mayorAumento.desde}→${res.mayorAumento.hasta}: ${fs(res.mayorAumento.delta)} m`);
+        return { ok: true, msg: `${res.mayorAumento.desde} → ${res.mayorAumento.hasta} (${fs(res.mayorAumento.delta)} m) es la mayor de las variaciones positivas: la aguja queda calibrada.` };
+      },
+      pistas: ['Descarta primero los intervalos en los que el nivel baja.', 'Compara solo las diferencias positivas.'],
+    },
+  ];
+}
+
+/** Práctica opcional de mantenimiento: clasificar variaciones (incluye intervalos «sin cambio»). */
 export function mtClasificar(ctx: Ctx): Paso[] {
   const filas = [
     ...res.variaciones.map((v, i) => ({ t: `${v.desde} → ${v.hasta}`, a: R[i]!.nivel, b: R[i + 1]!.nivel, d: v.delta })),
@@ -342,26 +431,14 @@ export function mtClasificar(ctx: Ctx): Paso[] {
     pistas: ['Una disminución se reconoce porque el valor final es menor que el inicial.', 'Si los dos valores son iguales la variación es 0 (tramo horizontal).'],
   }];
 }
-export function mtModulos(ctx: Ctx): Paso[] {
-  let ord: ReturnType<typeof ordenar>;
-  return [{
-    id: 'modulos', titulo: 'Reconstruir la secuencia de módulos', seccion: 'variaciones',
-    intro: 'Cada módulo del mecanismo corresponde a la <b>variación</b> de un intervalo. Colócalos en el orden de la serie.',
-    render: (host) => { host.innerHTML = vistaDatos(); ord = ordenar(host, res.variaciones.map((v, k) => `Módulo ${String.fromCharCode(65 + k)}<br><b>${fs(v.delta)} m</b><br>${v.delta > 0 ? '↑' : '↓'}`), res.variaciones.map((v) => `${v.desde.slice(0, 3)} → ${v.hasta.slice(0, 3)}`), 11); },
-    verificar: () => {
-      const c = ord.colocadas(); if (c.some((x) => x === null)) return { ok: false, msg: 'Faltan módulos por colocar.' };
-      const mal = c.map((x, i) => (x === i ? -1 : i)).filter((x) => x >= 0);
-      return mal.length ? { ok: false, msg: `${mal.length} módulo(s) no están en su posición. Calcula la diferencia de cada intervalo con la tabla y busca el módulo con ese valor.` } : { ok: true, msg: 'Mecanismo restaurado: la secuencia de variaciones reproduce la serie.' };
-    },
-    pistas: ['El primer intervalo es Lunes → Martes: 2,8 − 2,4.', 'Los módulos con ↓ son los intervalos donde el nivel baja.'],
-  }];
-}
+
+/** Práctica opcional: identificar el mayor aumento con su justificación numérica. */
 export function mtMayor(ctx: Ctx): Paso[] {
   let o: ReturnType<typeof opciones>, num: ReturnType<typeof campoNumero>;
   const idx = res.variaciones.indexOf(res.mayorAumento);
   return [{
     id: 'mayor', titulo: 'El mayor aumento', seccion: 'extremos',
-    intro: 'Para calibrar el mecanismo, identifica el intervalo del <b>mayor aumento</b> y justifícalo con su diferencia numérica.',
+    intro: 'Identifica el intervalo del <b>mayor aumento</b> y justifícalo con su diferencia numérica.',
     render: (host) => { host.innerHTML = vistaDatos(); o = opciones(host, 'Intervalo', res.variaciones.map((v) => `${v.desde} → ${v.hasta}`)); num = campoNumero(host, 'Diferencia de ese intervalo (valor final − inicial)', 'm', 'Usa signo si quieres: +0,5'); },
     verificar: () => {
       const s = o.valor(), d = num.valor(); if (s === null || d === null) return { ok: false, msg: 'Elige el intervalo y escribe su diferencia.' };
@@ -374,7 +451,7 @@ export function mtMayor(ctx: Ctx): Paso[] {
   }];
 }
 
-/* ======================= CAPÍTULO 5 · REFLEXIÓN DEL RECORRIDO ======================= */
+/* ======================= CAPÍTULO 5 · HANGAR — la misión ES el recorrido (Juego.ts). Práctica opcional: ======================= */
 export function recReflexion(ctx: Ctx): Paso[] {
   let m: ReturnType<typeof multiple>, t1: ReturnType<typeof textoLibre>, o2: ReturnType<typeof opciones>, t2: ReturnType<typeof textoLibre>;
   const mA = res.variaciones.indexOf(res.mayorAumento);
@@ -413,32 +490,79 @@ export function recReflexion(ctx: Ctx): Paso[] {
   ];
 }
 
-/* ======================= CAPÍTULO 6 · NÚCLEO ======================= */
+/* ======================= CAPÍTULO 6 · NÚCLEO — Misión: comparar evidencias y resolver el misterio ======================= */
+/** Restauración B: dos puntos desplazados respecto de la tabla (evidencia inconsistente). */
+const restauracionB = (): number[] => { const v = R.map((r) => r.nivel); v[1] = Math.round((v[1]! + 0.7) * 10) / 10; v[5] = Math.round((v[5]! - 0.7) * 10) / 10; return v; };
+
 export function nucValidacion(ctx: Ctx): Paso[] {
-  let mx: ReturnType<typeof selector>, mn: ReturnType<typeof selector>, n1: ReturnType<typeof campoNumero>, n2: ReturnType<typeof campoNumero>, n3: ReturnType<typeof campoNumero>;
-  let desc: ReturnType<typeof opciones>, ev: ReturnType<typeof multiple>, ver: ReturnType<typeof opciones>, conc: ReturnType<typeof textoLibre>;
+  let sel = new Set<number>(), ver: ReturnType<typeof opciones>, n1: ReturnType<typeof campoNumero>, n2: ReturnType<typeof campoNumero>, evRef: ReturnType<typeof multiple> | null = null;
+  const B = restauracionB();
+  const alterados = [1, 5];
+  const serieB: Dataset = { ...SERIE_MANTENIMIENTO, id: 'restauracion-b', registros: dias.map((d, i) => ({ dia: d, nivel: B[i]! })) };
+  return [
+    {
+      id: 'comparar', titulo: 'Comparar las dos restauraciones', seccion: 'datos',
+      intro: 'El núcleo conserva <b>dos restauraciones</b> de la serie. La tabla de registros es la evidencia confiable. En la <b>Restauración B</b>, toca <b>todos los puntos</b> que NO coinciden con la tabla.',
+      render: (host) => {
+        const fila = h('div', { class: 'dos' }), g = h('div', { class: 'plot' }), lec = h('div', { class: 'lectura' });
+        const pintar = () => {
+          g.innerHTML = svgGrafica({ ds: serieB, valores: B, linea: true, clicable: true, resaltar: [...sel], yMin: 2, yMax: 4, titulo: 'Restauración B (toca los puntos que no coinciden)' });
+          lec.innerHTML = sel.size ? `Puntos marcados: ${[...sel].sort((a, b) => a - b).map((i) => dias[i]).join(', ')}.` : 'Compara cada punto con su fila de la tabla y tócalo si no coincide.';
+        };
+        clicSvg(g, (i) => { if (sel.has(i)) sel.delete(i); else sel.add(i); pintar(); });
+        pintar(); fila.innerHTML = vistaDatos(); fila.append(h('div', null, g, lec)); host.append(fila);
+      },
+      verificar: () => {
+        if (sel.size < alterados.length) return { ok: false, msg: `Has marcado ${sel.size} punto(s). Compara punto por punto: son dos.` };
+        const faltan = alterados.filter((i) => !sel.has(i)), sobran = [...sel].filter((i) => !alterados.includes(i));
+        if (faltan.length || sobran.length) return { ok: false, msg: `Revisa tu selección${sobran.length ? `: ${sobran.map((i) => dias[i]).join(', ')} sí coincide con la tabla` : ''}${faltan.length ? `; falta un punto que está desplazado` : ''}. Lee la altura de cada punto en el eje vertical y compárala con su fila.` };
+        ctx.estado.evidencia('nuc_val', 'inconsistencias', [...sel].sort((a, b) => a - b).map((i) => `${dias[i]}: restauración ${f(B[i]!)} m vs tabla ${f(R[i]!.nivel)} m`));
+        return { ok: true, msg: `Detectaste las dos inconsistencias: ${dias[1]} y ${dias[5]} fueron desplazados en la Restauración B. La evidencia queda registrada para el historial.` };
+      },
+      pistas: ['Fíjate en los puntos que quedan más arriba o más abajo que el valor de su fila en la tabla.', 'Uno de los puntos desplazados está al inicio de la semana y el otro cerca del final.'],
+    },
+    {
+      id: 'calculo', titulo: 'Comprobación breve: rango y variación neta', seccion: 'extremos',
+      intro: 'Para sellar la validación, confirma dos valores de la <b>serie original</b> (la de la tabla): el <b>rango</b> (máximo − mínimo) y la <b>variación neta</b> (domingo − lunes).',
+      render: (host) => { host.innerHTML = vistaDatos(); n1 = campoNumero(host, 'Rango (máximo − mínimo)', 'm', 'Regulador o coma decimal.'); n2 = campoNumero(host, 'Variación neta (domingo − lunes)', 'm', 'Incluye el signo.'); },
+      verificar: () => {
+        const a = n1.valor(), b = n2.valor(); if (a === null || b === null) return { ok: false, msg: 'Escribe ambos valores.' };
+        const m: string[] = [];
+        if (Math.abs(a - res.rango) > 0.011) m.push('El rango es la diferencia entre el valor máximo y el mínimo de la serie.');
+        if (Math.abs(b - res.variacionNeta) > 0.011) m.push(Math.abs(b + res.variacionNeta) < 0.011 ? 'La variación neta se resta como valor final − valor inicial (revisa el signo).' : 'La variación neta usa solo el primer y el último registro: domingo − lunes.');
+        return m.length ? { ok: false, msg: m.join(' ') } : { ok: true, msg: `Rango = ${f(res.rango)} m · variación neta = ${fs(res.variacionNeta)} m. La serie está validada.` };
+      },
+      pistas: ['Máximo: viernes (3,6 m). Mínimo: lunes (2,4 m).', 'Variación neta = último valor − primer valor.'],
+    },
+    {
+      id: 'veredicto', titulo: 'Evaluar la afirmación del historial', seccion: 'argumentar',
+      intro: 'El historial afirma: <b>«El nivel aumentó todos los días»</b>. Marca los intervalos que la <b>contradicen</b> y emite tu veredicto: es la evidencia que cierra la investigación.',
+      render: (host) => { evRef = multiple(host, 'Intervalos que contradicen', res.variaciones.map((v) => `${v.desde} → ${v.hasta}: <b>${fs(v.delta)} m</b>`)); ver = opciones(host, 'Veredicto', ['La afirmación es verdadera', 'La afirmación es falsa']); },
+      verificar: () => {
+        const ok = res.variaciones.map((v, i) => (v.delta < 0 ? i : -1)).filter((i) => i >= 0);
+        if (ver.valor() === null) return { ok: false, msg: 'Elige un veredicto.' };
+        const marcados = evRef?.valores() ?? [];
+        ctx.estado.evidencia('nuc_val', 'evidencias', marcados);
+        return marcados.join() === ok.join() && ver.valor() === 1 ? { ok: true, msg: 'Basta un intervalo con disminución para refutarla; aquí hay tres: la evidencia numérica respalda tu veredicto. Validación del núcleo completada.' } : { ok: false, msg: 'Busca los intervalos con diferencia NEGATIVA: son los que contradicen un aumento diario.' };
+      },
+      pistas: ['Los intervalos con signo menos son disminuciones.'],
+    },
+  ];
+}
+
+/** Práctica opcional del núcleo: extremos, tasa media y conclusión escrita para el docente. */
+export function nucPractica(ctx: Ctx): Paso[] {
+  let mx: ReturnType<typeof selector>, mn: ReturnType<typeof selector>, n3: ReturnType<typeof campoNumero>, conc: ReturnType<typeof textoLibre>;
   const dI = (d: string) => dias.indexOf(d);
   return [
-    { id: 'extremos', titulo: 'Máximo y mínimo', seccion: 'extremos', intro: 'Valida la serie recuperada. Empieza por los extremos.', render: (host) => { host.innerHTML = vistaDatos(); mx = selector(host, 'Día del nivel MÁXIMO', dias); mn = selector(host, 'Día del nivel MÍNIMO', dias); },
+    { id: 'extremos', titulo: 'Máximo y mínimo', seccion: 'extremos', intro: 'Identifica los extremos de la serie original.', render: (host) => { host.innerHTML = vistaDatos(); mx = selector(host, 'Día del nivel MÁXIMO', dias); mn = selector(host, 'Día del nivel MÍNIMO', dias); },
       verificar: () => { if (mx.valor() < 0 || mn.valor() < 0) return { ok: false, msg: 'Elige ambos días.' }; const m: string[] = []; if (mx.valor() !== dI(res.maximo.dia)) m.push('El máximo es el valor MÁS ALTO de la serie.'); if (mn.valor() !== dI(res.minimo.dia)) m.push('El mínimo es el valor MÁS BAJO de la serie.'); return m.length ? { ok: false, msg: m.join(' ') + ' Recorre la columna «Nivel».' } : { ok: true, msg: `Máximo: ${res.maximo.dia} (${f(res.maximo.nivel)} m). Mínimo: ${res.minimo.dia} (${f(res.minimo.nivel)} m).` }; },
       pistas: ['Busca el número mayor y el menor de la columna, luego mira su día.'] },
-    { id: 'rango', titulo: 'Rango', seccion: 'extremos', intro: 'Calcula el <b>rango</b> de la serie (máximo − mínimo).', render: (host) => { host.innerHTML = vistaDatos(); n1 = campoNumero(host, 'Rango', 'm'); },
-      verificar: () => { const v = n1.valor(); if (v === null) return { ok: false, msg: 'Escribe un número.' }; return Math.abs(v - res.rango) < 0.011 ? { ok: true, msg: `Rango = ${f(res.maximo.nivel)} − ${f(res.minimo.nivel)} = ${f(res.rango)} m.` } : { ok: false, msg: 'El rango es la diferencia entre el valor máximo y el mínimo, no entre el último y el primero.' }; },
-      pistas: ['Rango = máximo − mínimo.'] },
-    { id: 'neta', titulo: 'Variación neta', seccion: 'variaciones', intro: 'Calcula la <b>variación neta</b>: cuánto cambió el nivel entre el primer y el último registro.', render: (host) => { host.innerHTML = vistaDatos(); n2 = campoNumero(host, 'Variación neta (domingo − lunes)', 'm', 'Incluye el signo.'); },
-      verificar: () => { const v = n2.valor(); if (v === null) return { ok: false, msg: 'Escribe un número.' }; if (Math.abs(v - res.variacionNeta) < 0.011) return { ok: true, msg: `Variación neta = ${f(R[6]!.nivel)} − ${f(R[0]!.nivel)} = ${fs(res.variacionNeta)} m: al final de la semana el nivel quedó ${f(res.variacionNeta)} m por encima del inicial.` }; return { ok: false, msg: Math.abs(v + res.variacionNeta) < 0.011 ? 'Revisa el signo: se resta valor final − valor inicial.' : 'Usa solo el primer y el último registro: valor final − valor inicial.' }; },
-      pistas: ['Variación neta = último valor − primer valor.'] },
     { id: 'tasa', titulo: 'Tasa media de variación', seccion: 'tasa', intro: 'Calcula la <b>tasa media</b> de lunes a domingo: la variación neta repartida entre los días transcurridos.', render: (host) => { host.innerHTML = vistaDatos(); n3 = campoNumero(host, 'Tasa media', 'm/día', 'Pregúntate cuántos intervalos hay entre lunes y domingo.'); },
       verificar: () => { const v = n3.valor(); if (v === null) return { ok: false, msg: 'Escribe un número.' }; if (Math.abs(v - res.tasaMedia) < 0.0061) return { ok: true, msg: `Tasa media = (${f(R[6]!.nivel)} − ${f(R[0]!.nivel)}) ÷ 6 = ${formatear(res.tasaMedia, 2, true)} m/día.` }; return { ok: false, msg: Math.abs(v - res.variacionNeta / 7) < 0.006 ? 'Entre lunes y domingo hay 6 intervalos (días transcurridos), no 7 registros.' : 'Divide la variación neta entre el número de días transcurridos.' }; },
       pistas: ['De lunes a domingo transcurren 6 días.', 'Tasa media = variación neta ÷ días transcurridos.'] },
-    { id: 'interpreta', titulo: 'Interpretar el comportamiento', seccion: 'argumentar', intro: 'Elige la descripción que interpreta correctamente la serie completa.', render: (host) => { host.innerHTML = vistaDatos(); desc = opciones(host, 'Descripción', [`El nivel subió de ${R[0]!.dia.toLowerCase()} a ${R[2]!.dia.toLowerCase()}, bajó el ${R[3]!.dia.toLowerCase()}, alcanzó su máximo el ${R[4]!.dia.toLowerCase()} y descendió hasta el ${R[6]!.dia.toLowerCase()}; en la semana el cambio neto fue ${fs(res.variacionNeta)} m.`, 'El nivel subió todos los días y terminó en el máximo.', 'El nivel bajó durante toda la semana.', 'El nivel fue constante con pequeñas variaciones.']); },
-      verificar: () => desc.valor() === null ? { ok: false, msg: 'Elige una descripción.' } : desc.valor() === 0 ? { ok: true, msg: 'Una buena interpretación describe subidas, bajadas, extremos y el cambio neto.' } : { ok: false, msg: 'Contrasta la descripción con la gráfica: ¿hubo días en que el nivel bajó? ¿cuál fue el día más alto?' },
-      pistas: ['Fíjate en los signos de las seis variaciones.'] },
-    { id: 'evidencias', titulo: 'Evaluar una afirmación con evidencias', seccion: 'argumentar', intro: 'Afirmación: <b>«El nivel aumentó todos los días»</b>. Marca los intervalos que la <b>contradicen</b> y emite un veredicto.', render: (host) => { ev = multiple(host, 'Intervalos que contradicen', res.variaciones.map((v) => `${v.desde} → ${v.hasta}: <b>${fs(v.delta)} m</b>`)); ver = opciones(host, 'Veredicto', ['La afirmación es verdadera', 'La afirmación es falsa']); },
-      verificar: () => { const ok = res.variaciones.map((v, i) => (v.delta < 0 ? i : -1)).filter((i) => i >= 0); if (ver.valor() === null) return { ok: false, msg: 'Elige un veredicto.' }; ctx.estado.evidencia('nuc_val', 'evidencias', ev.valores()); return ev.valores().join() === ok.join() && ver.valor() === 1 ? { ok: true, msg: 'Basta un intervalo con disminución para refutarla; aquí hay tres: la evidencia numérica respalda tu veredicto.' } : { ok: false, msg: 'Busca los intervalos con diferencia NEGATIVA: son los que contradicen un aumento diario.' }; },
-      pistas: ['Los intervalos con signo menos son disminuciones.'] },
     { id: 'conclusion', titulo: 'Tu conclusión', seccion: 'argumentar', intro: 'Escribe tu <b>conclusión</b> sobre la serie, citando evidencias (valores, máximo/mínimo, variaciones). Recuerda: son datos <b>simulados</b>; no sirven para pronosticar. La aplicación no califica tu texto; se conserva para revisión docente.', render: (host) => { conc = textoLibre(host, 'Conclusión', 60, (ctx.estado.act('nuc_val').evidencias.conclusion as string) ?? ''); },
-      verificar: () => { if (!conc.ok()) return { ok: false, msg: 'Desarrolla un poco más tu conclusión (mínimo 60 caracteres) e incluye al menos un dato numérico.' }; if (!/\d/.test(conc.valor())) return { ok: false, msg: 'Incluye al menos un dato numérico como evidencia.' }; ctx.estado.evidencia('nuc_val', 'conclusion', conc.valor()); return { ok: true, msg: 'Conclusión guardada. Validación del núcleo completada.' }; },
+      verificar: () => { if (!conc.ok()) return { ok: false, msg: 'Desarrolla un poco más tu conclusión (mínimo 60 caracteres) e incluye al menos un dato numérico.' }; if (!/\d/.test(conc.valor())) return { ok: false, msg: 'Incluye al menos un dato numérico como evidencia.' }; ctx.estado.evidencia('nuc_val', 'conclusion', conc.valor()); return { ok: true, msg: 'Conclusión guardada para revisión docente.' }; },
       pistas: ['Ejemplo de estructura: «El nivel máximo fue … el … porque …; en la semana varió … m».'] },
   ];
 }

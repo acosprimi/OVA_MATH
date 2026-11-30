@@ -125,12 +125,12 @@ export function objetivoActual(e: Estado): Objetivo {
     const [texto, zona, objetivoId] = acts[a]!;
     return { clave: a, texto: intro + texto, zona, objetivoId };
   };
-  if (!e.flag('ch1')) return ch(1, { ar_org: ['Recupera y organiza los siete registros (Terminal 1).', 'archivo', 'ar_term1'], ar_cmp: ['Compara la tabla con la representación antigua (Terminal 2).', 'archivo', 'ar_term2'], ar_est: ['Distingue registros de estimaciones (Terminal 3).', 'archivo', 'ar_term3'] }, 'Archivo (AR-01): ')!;
-  if (!e.flag('ch2')) return { clave: 'lab_mesa', texto: 'Laboratorio (LB-02): reconstruye la gráfica en la mesa de trazado.', zona: 'laboratorio', objetivoId: 'lb_mesa' };
-  if (!e.flag('ch3')) return ch(3, { hid_1: ['Experimenta con una serie creciente.', 'camara', 'hid_consola'], hid_2: ['Experimenta con un tramo horizontal.', 'camara', 'hid_consola'], hid_3: ['Construye una serie con inicio y fin iguales.', 'camara', 'hid_consola'] }, 'Cámara hidráulica (CH-03): ')!;
-  if (!e.flag('ch4')) return ch(4, { mt_clas: ['Clasifica las variaciones.', 'mantenimiento', 'mt_panel'], mt_mod: ['Reconstruye la secuencia de módulos.', 'mantenimiento', 'mt_panel'], mt_may: ['Identifica el mayor aumento.', 'mantenimiento', 'mt_panel'] }, 'Mantenimiento (MT-04): ')!;
-  if (!e.flag('ch5')) return { clave: e.hecha('rec_guiado') ? 'rec_refl' : 'rec_guiado', texto: e.hecha('rec_guiado') ? 'Hangar (HG-05): responde las preguntas de la consola del circuito.' : 'Hangar (HG-05): realiza el recorrido guiado del circuito.', zona: 'hangar', objetivoId: e.hecha('rec_guiado') ? 'hg_consola' : 'carrito' };
-  if (!e.flag('ch6')) { const a = sig(['nuc_val', 'nuc_final'])!; return a === 'nuc_val' ? { clave: a, texto: 'Núcleo (NC-07): valida la serie en la consola de validación.', zona: 'nucleo', objetivoId: 'nc_val' } : { clave: a, texto: 'Núcleo (NC-07): realiza la verificación final.', zona: 'nucleo', objetivoId: 'nc_final' }; }
+  if (!e.flag('ch1')) return ch(1, { ar_org: ['recupera y organiza los siete módulos de datos (Terminal 1).', 'archivo', 'ar_term1'] }, 'Archivo (AR-01): ')!;
+  if (!e.flag('ch2')) return { clave: 'lab_mesa', texto: 'Laboratorio (LB-02): construye la gráfica en la mesa de trazado.', zona: 'laboratorio', objetivoId: 'lb_mesa' };
+  if (!e.flag('ch3')) return ch(3, { hid_1: ['controla las válvulas y produce las tres tendencias.', 'camara', 'hid_consola'] }, 'Cámara hidráulica (CH-03): ')!;
+  if (!e.flag('ch4')) return ch(4, { mt_mod: ['repara el mecanismo colocando los módulos de variación.', 'mantenimiento', 'mt_panel'] }, 'Mantenimiento (MT-04): ')!;
+  if (!e.flag('ch5')) return { clave: 'rec_guiado', texto: 'Hangar (HG-05): realiza el recorrido guiado del circuito e interpreta la gráfica.', zona: 'hangar', objetivoId: 'carrito' };
+  if (!e.flag('ch6')) { const a = sig(['nuc_val', 'nuc_final'])!; return a === 'nuc_val' ? { clave: a, texto: 'Núcleo (NC-07): compara las evidencias y detecta las inconsistencias.', zona: 'nucleo', objetivoId: 'nc_val' } : { clave: a, texto: 'Núcleo (NC-07): realiza la verificación final.', zona: 'nucleo', objetivoId: 'nc_final' }; }
   if (!e.flag('historial')) return { clave: 'historial', texto: 'Núcleo (NC-07): abre el historial restringido.', zona: 'nucleo', objetivoId: 'nc_historial' };
   return { clave: 'fin', texto: 'Investigación completada. Revisa tu informe o explora libremente.', zona: 'atrio', objetivoId: 'consola_central' };
 }
@@ -138,19 +138,20 @@ export function objetivoActual(e: Estado): Objetivo {
 /* ---------------- Ayuda de NODO-7 en tres niveles (opcional, no resuelve) ---------------- */
 export const AYUDA_NODO: Record<string, [string, string, string]> = {
   diag: ['Estás en el atrio. La consola central abre el diagnóstico.', 'Acércate a la consola central y pulsa «Examinar».', 'El diagnóstico no ofrece pistas: es tu punto de partida.'],
-  ar_org: ['La Terminal 1 está en la pared norte del archivo.', 'Primero identifica las variables; luego coloca cada tarjeta en el día que le corresponde.', 'Cada tarjeta indica su día: guíate por el orden de la semana.'],
-  ar_cmp: ['La Terminal 2 compara la tabla con la gráfica antigua.', 'Lee cada valor de la tabla y busca el punto que no coincide en la gráfica.', 'Fíjate en el punto que está más alto de lo que indica su fila.'],
-  ar_est: ['La Terminal 3 revisa la integridad de los datos.', 'Mueve la sonda por la gráfica: ¿en qué posiciones coincide con un registro?', 'Solo hay siete registros medidos; lo demás es una estimación.'],
-  lab_mesa: ['La mesa de trazado está en el centro del laboratorio.', 'Avanza por pestañas: variables, escala, puntos, unión y verificación.', 'En la escala, todos los intervalos deben medir lo mismo y cubrir de 2,4 a 3,6 m.'],
-  hid_1: ['La consola hidráulica está al fondo de la cámara.', 'Predice primero; luego mueve los depósitos y observa la gráfica.', 'Una serie creciente exige que cada valor sea mayor que el anterior.'],
-  hid_2: ['Usa la misma consola, experimento 2.', 'Un tramo horizontal aparece cuando dos valores consecutivos son iguales.', 'Iguala dos depósitos vecinos y mira la línea entre ellos.'],
-  hid_3: ['Experimento 3 de la consola.', 'El primer y el último depósito deben tener el mismo valor, pero los intermedios pueden cambiar.', 'Sube o baja los depósitos centrales sin tocar el primero ni el último.'],
-  mt_clas: ['El panel eléctrico está en la pared norte de mantenimiento.', 'Calcula cada diferencia: valor final − valor inicial.', 'Si la diferencia es positiva, aumenta; si es negativa, disminuye; si es cero, no cambia.'],
-  mt_mod: ['Continúa en el mismo panel.', 'Los módulos van en el orden cronológico de los intervalos.', 'El primer módulo corresponde a Lunes → Martes.'],
-  mt_may: ['Último paso del panel.', 'Compara las diferencias de los intervalos que aumentan.', 'El mayor aumento tiene la mayor diferencia positiva.'],
-  rec_guiado: ['El carrito espera en la plataforma de salida del hangar.', 'Sube por la escalera norte de la plataforma y pulsa «Subir al carrito».', 'En el recorrido puedes pausar y cambiar de cámara sin reiniciar.'],
-  rec_refl: ['Responde en la consola del circuito.', 'Piensa en lo que viste en tramos que suben y que bajan.', 'Recuerda: solo hay siete valores medidos.'],
-  nuc_val: ['La consola de validación está en el Núcleo, a la izquierda.', 'Usa la tabla y la bitácora: máximo, mínimo, rango, variación neta y tasa media.', 'La tasa media es la variación neta dividida entre los días transcurridos (6).'],
+  ar_org: ['La Terminal 1 está en la pared norte del archivo.', 'Toca una tarjeta y luego la posición donde va: cada acierto restaura un espacio del tablero.', 'Cada tarjeta indica su día: guíate por el orden de la semana (lunes a domingo).'],
+  ar_cmp: ['La Terminal 2 compara la tabla con la gráfica antigua (práctica opcional).', 'Lee cada valor de la tabla y busca el punto que no coincide en la gráfica.', 'Fíjate en el punto que está más alto de lo que indica su fila.'],
+  ar_est: ['La Terminal 3 revisa la integridad de los datos (práctica opcional).', 'Mueve la sonda por la gráfica: ¿en qué posiciones coincide con un registro?', 'Solo hay siete registros medidos; lo demás es una estimación.'],
+  lab_mesa: ['La mesa de trazado está en el centro del laboratorio.', 'Arrastra el punto de cada día hasta la altura de su registro; el brazo lo marca en el tablero 3D.', 'La cuadrícula marca saltos de 0,1 m; los botones ± o el valor escrito afinan el ajuste.'],
+  lab_extra: ['Práctica opcional en la misma mesa.', 'Primero elige la escala; luego compara tu gráfica con la antigua.', 'Una escala válida cubre todos los valores con separaciones iguales.'],
+  hid_1: ['La consola hidráulica está al fondo de la cámara.', 'Mueve las válvulas de los depósitos y mira la gráfica y los depósitos 3D responder.', 'La lista de condiciones (✔/✖) te dice lo que falta; ninguna manipulación cuenta como error.'],
+  hid_2: ['Experimento opcional de la misma consola.', 'Un tramo horizontal aparece cuando dos valores consecutivos son iguales.', 'Iguala dos depósitos vecinos y mira la línea entre ellos.'],
+  hid_3: ['Experimento opcional de la misma consola.', 'El primer y el último depósito deben tener el mismo valor, pero los intermedios pueden cambiar.', 'Sube o baja los depósitos centrales sin tocar el primero ni el último.'],
+  mt_mod: ['El panel eléctrico está en la pared norte de mantenimiento.', 'Cada módulo guarda la variación de un intervalo: colócalos en el orden de la serie.', 'El primer módulo corresponde a Lunes → Martes (+0,4 m).'],
+  mt_clas: ['Práctica opcional en el mismo panel.', 'Calcula cada diferencia: valor final − valor inicial.', 'Si la diferencia es positiva, aumenta; si es negativa, disminuye; si es cero, no cambia.'],
+  rec_guiado: ['El carrito espera en la plataforma de salida del hangar.', 'Sube por la escalera norte de la plataforma y pulsa «Subir al carrito».', 'Durante el recorrido puedes pausar, cambiar de cámara y responder a los avisos del riel.'],
+  rec_refl: ['Práctica opcional en la consola del circuito.', 'Piensa en lo que viste en tramos que suben y que bajan.', 'Recuerda: solo hay siete valores medidos.'],
+  nuc_val: ['La consola de validación está en el Núcleo, a la izquierda.', 'Compara las dos restauraciones con la tabla y marca los puntos desplazados.', 'Luego confirma rango y variación neta, y evalúa la afirmación del historial con evidencias.'],
+  nuc_practica: ['Práctica opcional en la misma consola.', 'Extremos, tasa media y conclusión escrita para tu docente.', 'La tasa media es la variación neta dividida entre los días transcurridos (6).'],
   nuc_final: ['La verificación final está a la derecha de la consola de validación.', 'Son retos equivalentes a los del diagnóstico, con otra serie.', 'No hay pistas aquí, pero la bitácora sigue disponible.'],
   historial: ['El historial restringido está en el pedestal central del Núcleo.', 'Acércate y pulsa «Examinar».', 'Ya has reunido las pruebas necesarias.'],
   fin: ['Has completado la investigación.', 'Abre el informe desde el menú de pausa.', 'Puedes exportar el informe para tu docente.'],

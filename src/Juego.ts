@@ -58,13 +58,13 @@ export class Juego {
   private modo: Modo = 'carga';
   private pos = { x: 0, y: 0, z: 50 }; private yaw = Math.PI; private camYaw = 0; private camPitch = 0.28; private vy = 0; private suelo = true; private tAire = 0; private aterrizando = 0;
   private t = 0; private zonaId: string | null = null; private tZona = 0; private tPos = 0; private tBal = 0; private tPaso = 0;
-  private cine: { shots: Plano3[]; i: number; t: number; dur: number; hablando: boolean; tok: number; nombre: string; resolve: () => void; vozPend: { texto: string; quien: string; tono: Exclude<Plano3['voz'], 'mudo' | undefined> } | null; tVoz: number } | null = null;
-  private luzTween: { t: number; dur: number; from: Record<string, number>; to: number } | null = null; private fovCine = -1;
-  private cineMove: { x0: number; z0: number; x1: number; z1: number; dur: number; t: number } | null = null;
+  private cine: { shots: Plano3[]; i: number; t: number; t0: number; dur: number; hablando: boolean; tok: number; nombre: string; resolve: () => void; vozPend: { texto: string; quien: string; tono: Exclude<Plano3['voz'], 'mudo' | undefined> } | null; tVoz: number } | null = null;
+  private luzTween: { t: number; t0: number; dur: number; from: Record<string, number>; to: number } | null = null; private fovCine = -1;
+  private cineMove: { x0: number; z0: number; x1: number; z1: number; dur: number; t: number; t0: number } | null = null;
   private energiaTween: { dur: number; t: number } | null = null;
   private puertaAbierta = new Set<string>();
   private camPos = new THREE.Vector3(); private camLook = new THREE.Vector3();
-  private ride = { camara: 'tercera' as 'primera' | 'tercera', modo: 'guiado' as ModoCarrito, ultimaGraf: -1, fin: false, ico: '' };
+  private ride = { camara: 'tercera' as 'primera' | 'tercera', modo: 'guiado' as ModoCarrito, ultimaGraf: -1, fin: false, ico: '', ultQuiz: -1 };
   private fpsAcc = 0; private fpsN = 0; private fpsT = 0; private autoBajada = 0;
   private tactil = false; private listo = false; private ctx!: CtxAsistente;
   private interAct: Interactivo | null = null;
@@ -142,8 +142,12 @@ export class Juego {
     e.rPausa!.onclick = () => { this.control.pausa = !this.control.pausa; this.audio.clic(); };
     e.rCam!.onclick = () => this.cambiarCamara(); e.rRep!.onclick = () => this.iniciarRecorrido(this.ride.modo); e.rSalir!.onclick = () => this.salirRecorrido(false);
     e.bNodo!.onclick = () => { this.audio.clic(); this.ui.panelNodo(objetivoActual(this.estado).clave); this.nodo.proyectar('Ayuda disponible\n(en silencio)'); };
-    // Cinemáticas: saltar con Esc / Enter / Espacio
-    window.addEventListener('keydown', (ev) => { if (this.modo === 'cine' && (ev.code === 'Escape' || ev.code === 'Enter' || ev.code === 'Space')) { ev.preventDefault(); this.omitirEscena(); } if (this.modo === 'explorar' && ev.code === 'KeyG' && !ev.repeat) this.alternarGuia(); });
+    // Cinemáticas: saltar con Esc / Enter / Espacio · En un panel, Esc cierra SIEMPRE la capa superior (nunca quedan controles bloqueados)
+    window.addEventListener('keydown', (ev) => {
+      if (this.modo === 'cine' && (ev.code === 'Escape' || ev.code === 'Enter' || ev.code === 'Space')) { ev.preventDefault(); this.omitirEscena(); }
+      if (this.modo === 'explorar' && ev.code === 'KeyG' && !ev.repeat) this.alternarGuia();
+      if (this.modo === 'panel' && ev.code === 'Escape') { const capas = [...this.ui.capas.querySelectorAll('.capa')]; const x = capas[capas.length - 1]?.querySelector('button.cerrar:not(.fs)') as HTMLElement | null; if (x) { ev.preventDefault(); x.click(); } }
+    });
     // Pestaña oculta o contexto WebGL perdido: no se renderiza ni se actualiza (ahorra batería y evita pantallas negras)
     document.addEventListener('visibilitychange', () => { this.oculta = document.hidden; this.audio.suspender(this.oculta); if (!this.oculta) this.last = performance.now(); });
     this.canvas.addEventListener('webglcontextlost', (ev) => { ev.preventDefault(); this.perdido = true; this.ui.toast('Se perdió el contexto gráfico. Intentando recuperarlo…', 6000); });
@@ -202,7 +206,7 @@ export class Juego {
       case 'consola_central': return e.flag('diag') ? 'hecho' : 'disp';
       case 'ar_term1': return act('ar_org'); case 'ar_term2': return act('ar_cmp'); case 'ar_term3': return act('ar_est');
       case 'lb_mesa': return act('lab_mesa'); case 'hid_consola': return e.flag('ch3') ? 'hecho' : 'disp'; case 'mt_panel': return e.flag('ch4') ? 'hecho' : 'disp';
-      case 'carrito': return act('rec_guiado'); case 'hg_consola': return e.hecha('rec_guiado') ? (e.hecha('rec_refl') ? 'hecho' : 'disp') : 'oculto';
+      case 'carrito': return act('rec_guiado'); case 'hg_consola': return e.flag('ch4') ? (e.hecha('rec_refl') ? 'hecho' : 'disp') : 'oculto';
       case 'nc_val': return act('nuc_val'); case 'nc_final': return act('nuc_final', e.hecha('nuc_val')); case 'nc_historial': return e.flag('historial') ? 'hecho' : e.flag('ch6') ? 'disp' : 'bloq';
       case 'tablero': case 'nodo7': case 'ascensor': case 'bajar_tecnico': return 'oculto';
     }
@@ -280,33 +284,33 @@ export class Juego {
       const vista = ({ intro: 'exterior', nodo: 'atrio', circuito: 'hangar', hangar: 'hangar', revelacion: 'nucleo', epilogo: 'nucleo' } as Record<string, string>)[nombre] ?? null;
       if (vista) this.mundo.mostrar(vista, nombre === 'circuito' ? ['atrio'] : []); this.mundo.ocultarBalizas(true);
       this.prota.grupo.visible = nombre !== 'hangar' && nombre !== 'circuito';
-      this.cine = { shots, i: -1, t: 0, dur: 1, hablando: false, tok: ++this.cineTok, nombre, resolve, vozPend: null, tVoz: 0 }; this.luzTween = null; this.fovCine = -1; this.siguienteShot();
+      this.cine = { shots, i: -1, t: 0, t0: performance.now(), dur: 1, hablando: false, tok: ++this.cineTok, nombre, resolve, vozPend: null, tVoz: 0 }; this.luzTween = null; this.fovCine = -1; this.siguienteShot();
     });
   }
   private siguienteShot(): void {
-    const c = this.cine!; c.i++; c.t = 0; c.hablando = false;
+    const c = this.cine!; c.i++; c.t = 0; c.t0 = performance.now(); c.hablando = false;
     if (c.i >= c.shots.length) { this.terminarEscena(); return; }
     const s = c.shots[c.i]!, ui = this.ui, i0 = c.i; ui.els.cineTitulo!.textContent = ''; c.dur = s.dur;
     if (s.negro) { ui.els.cineTitulo!.textContent = s.texto ?? ''; ui.ocultarSub(); ui.fundido(s.negro[0], 0); setTimeout(() => ui.fundido(s.negro![1], s.dur * 600), 30); }
     else ui.fundido(0, 200);
     const rot = ui.els.cineRotulo!; rot.classList.remove('v'); if (s.rotulo) { rot.textContent = s.rotulo; window.setTimeout(() => { if (this.cine === c && c.i === i0) rot.classList.add('v'); }, 450); }
     if (s.texto) {
-      // la duración efectiva se alarga si la voz necesita más tiempo; la cámara se mueve durante todo el plano
-      c.dur = Math.max(s.dur, (estimarMs(s.texto, 0.85) / 1000) * 0.8) + (s.pausa ?? 0);
+      // Duración = narración estimada (reloj real, independiente de los FPS); la voz entra tras la pausa narrativa breve.
+      c.dur = Math.max(s.dur, estimarMs(s.texto, 1) / 1000) + (s.pausa ?? 0);
       if (s.voz !== 'mudo') { c.hablando = true; c.vozPend = { texto: s.texto, quien: s.quien ?? 'Narrador', tono: (s.voz ?? 'narrador') as Exclude<Plano3['voz'], 'mudo' | undefined> }; c.tVoz = s.pausa ?? 0.2; } // la voz entra tras la pausa narrativa
       else ui.subtitulo(s.quien ?? '', s.texto, 0, true);
     }
     if (s.musica) this.audio.cine(s.musica);
     if (s.sfx) { if (s.sfx === 'puerta') this.audio.puerta(); else if (s.sfx === 'notificar') this.audio.notificar(); else if (s.sfx === 'mal') this.audio.mal(); else if (s.sfx === 'ok') this.audio.ok(); else if (s.sfx === 'paso') this.audio.paso(); else if (s.sfx === 'latido') this.audio.latido(); else this.audio.maq(90, 140, 0.9, 0.2); }
     if (s.anim) this.prota.reproducir(s.anim);
-    if (s.luz !== undefined) { const from: Record<string, number> = {}; for (const z of this.plano.zonas) from[z.id] = this.mundo.energia[z.id] ?? 0.5; this.luzTween = { t: 0, dur: Math.max(1.2, c.dur * 0.8), from, to: s.luz }; }
+    if (s.luz !== undefined) { const from: Record<string, number> = {}; for (const z of this.plano.zonas) from[z.id] = this.mundo.energia[z.id] ?? 0.5; this.luzTween = { t: 0, t0: -1, dur: Math.max(1.2, c.dur * 0.8), from, to: s.luz }; }
     if (s.accion) this.accionEscena(s.accion, s);
   }
   private accionEscena(a: string, s: Plano3): void {
     const dur = this.cine?.dur ?? s.dur;
     switch (a) {
-      case 'prota_camina': this.ponerProta(0, 0, 38.5, Math.PI); this.cineMove = { x0: 0, z0: 38.5, x1: 0, z1: 29.5, dur, t: 0 }; this.prota.reproducir('walk'); break;
-      case 'abrir_porton': this.abrirPuerta('porton'); this.estado.setFlag('intro'); this.cineMove = { x0: 0, z0: 29.5, x1: 0, z1: 20.5, dur, t: 0 }; this.prota.reproducir('walk'); break;
+      case 'prota_camina': this.ponerProta(0, 0, 38.5, Math.PI); this.cineMove = { x0: 0, z0: 38.5, x1: 0, z1: 29.5, dur, t: 0, t0: -1 }; this.prota.reproducir('walk'); break;
+      case 'abrir_porton': this.abrirPuerta('porton'); this.estado.setFlag('intro'); this.cineMove = { x0: 0, z0: 29.5, x1: 0, z1: 20.5, dur, t: 0, t0: -1 }; this.prota.reproducir('walk'); break;
       case 'nodo_activa': this.ponerProta(0, 0, 7.5, Math.PI); this.nodo.grupo.visible = true; this.nodo.colocar(3, 1.55, 1.4); this.nodo.setEstado('activacion'); this.audio.notificar(); this.estado.setFlag('nodoIntro'); this.prota.reproducir('idle'); break;
       case 'prota_credencial': this.ponerProta(0, 0, 29.5, Math.PI); this.cineMove = null; this.prota.reproducir('idle', 0.3); this.prota.expresion('concentrado'); break;
       case 'nodo_escaneo': this.nodo.setEstado('escaneo'); break;
@@ -342,23 +346,30 @@ export class Juego {
   private actualizarCine(dt: number): void {
     const c = this.cine; if (!c) return;
     const s = c.shots[c.i]; if (!s) return;
-    c.t += dt; const u = Math.min(1, c.t / c.dur), k = ss(u);
+    // Reloj de pared (performance.now): la cinemática avanza a velocidad real aunque el FPS baje
+    c.t = (performance.now() - c.t0) / 1000;
+    const u = Math.min(1, c.t / c.dur), k = ss(u);
     this.camera.position.lerpVectors(v3(s.from), v3(s.to), k);
     if (s.sacudida) { const a = s.sacudida * Math.sin(Math.min(1, c.t / 0.4) * Math.PI / 2) * (1 - 0.6 * u); this.camera.position.x += Math.sin(c.t * 37) * a; this.camera.position.y += Math.sin(c.t * 29 + 1) * a * 0.7; }
     const fv = s.fov ? s.fov[0] + (s.fov[1] - s.fov[0]) * k : this.fovBase; if (Math.abs(fv - this.fovCine) > 0.05) { this.camera.fov = fv; this.camera.updateProjectionMatrix(); this.fovCine = fv; }
     if (c.vozPend && c.t >= c.tVoz) { const v = c.vozPend; c.vozPend = null; const tok = c.tok, i = c.i; void this.voces.decirNarrador(v.texto, { quien: v.quien, tono: v.tono }).then(() => { if (this.cine && this.cine.tok === tok && this.cine.i === i) this.cine.hablando = false; }); }
-    if (this.luzTween) { const l = this.luzTween; l.t += dt; const f = ss(Math.min(1, l.t / l.dur)); for (const z of this.plano.zonas) this.mundo.energia[z.id] = (l.from[z.id] ?? 0.5) + (l.to - (l.from[z.id] ?? 0.5)) * f; if (l.t >= l.dur) this.luzTween = null; }
+    if (this.luzTween) { const l = this.luzTween; if (l.t0 < 0) l.t0 = performance.now(); l.t = (performance.now() - l.t0) / 1000; const f = ss(Math.min(1, l.t / l.dur)); for (const z of this.plano.zonas) this.mundo.energia[z.id] = (l.from[z.id] ?? 0.5) + (l.to - (l.from[z.id] ?? 0.5)) * f; if (l.t >= l.dur) this.luzTween = null; }
     const look = s.look2 ? new THREE.Vector3().lerpVectors(v3(s.look), v3(s.look2), k) : v3(s.look);
     this.camera.lookAt(look);
-    if (this.cineMove) { const m = this.cineMove; m.t += dt; this.prota.velocidadAnim(Math.hypot(m.x1 - m.x0, m.z1 - m.z0) / Math.max(0.1, m.dur) / 1.75); const f = Math.min(1, m.t / m.dur); this.pos.x = m.x0 + (m.x1 - m.x0) * f; this.pos.z = m.z0 + (m.z1 - m.z0) * f; this.prota.grupo.position.set(this.pos.x, 0, this.pos.z); this.prota.grupo.rotation.y = Math.atan2(m.x1 - m.x0, m.z1 - m.z0); if (f >= 1) { this.cineMove = null; this.prota.reproducir('idle'); } }
+    if (this.cineMove) { const m = this.cineMove; if (m.t0 < 0) m.t0 = performance.now(); m.t = (performance.now() - m.t0) / 1000; this.prota.velocidadAnim(Math.hypot(m.x1 - m.x0, m.z1 - m.z0) / Math.max(0.1, m.dur) / 1.75); const f = Math.min(1, m.t / m.dur); this.pos.x = m.x0 + (m.x1 - m.x0) * f; this.pos.z = m.z0 + (m.z1 - m.z0) * f; this.prota.grupo.position.set(this.pos.x, 0, this.pos.z); this.prota.grupo.rotation.y = Math.atan2(m.x1 - m.x0, m.z1 - m.z0); if (f >= 1) { this.cineMove = null; this.prota.reproducir('idle'); } }
     if (this.energiaTween) { const e = this.energiaTween; e.t += dt; const f = Math.min(1, e.t / e.dur); for (const z of this.plano.zonas) this.mundo.energia[z.id] = Math.max(this.mundo.energia[z.id] ?? 0.4, 0.4 + 0.6 * f); if (f >= 1) this.energiaTween = null; }
     this.prota.actualizar(dt);
-    // el plano termina cuando la cámara llegó y la voz acabó (con tope de seguridad: nunca queda congelado)
-    if (c.t >= c.dur + 0.15 && (!c.hablando || c.t > c.dur + 7)) this.siguienteShot();
+    // el plano termina cuando la cámara llegó y la voz acabó (tope de seguridad corto: nunca queda congelado ni se alarga de más)
+    if (c.t >= c.dur + 0.15 && (!c.hablando || c.t > c.dur + 3.5)) this.siguienteShot();
   }
 
   /* ---------------- Exploración ---------------- */
   private actualizarExploracion(dt: number): void {
+    // Red de seguridad del ciclo de vida de paneles: si el modo dice «panel» pero no queda ninguna capa abierta
+    // (p. ej. un panel cerrado por una vía que no resolvía su promesa), los controles se restauran al instante.
+    if (this.modo === 'panel' && !this.ui.capas.querySelector('.capa')) {
+      this.modo = 'explorar'; this.input.activo = true; this.input.limpiarPulsos(); this.panelAnim = null; this.sincronizarMundo();
+    }
     const inp = this.input; inp.actualizar();
     const aj = this.estado.p.ajustes, cm = inp.consumirCamara();
     this.camYaw += cm.yaw * aj.sensCamara; this.camPitch = Math.max(-0.35, Math.min(1.1, this.camPitch + cm.pitch * aj.sensCamara));
@@ -533,15 +544,17 @@ export class Juego {
     if (nueva) {
       this.audio.notificar(); this.ui.toast('Documento guardado en «Documentos y pistas».', 3200);
       const linea = NARRA_DOC[id], it = this.plano.interactivos.find((q) => q.id === id);
-      if (linea) { if (it) this.enfoque = { x: it.x, y: it.y, z: it.z, t: 2.6 }; void this.voces.decirNarrador(linea, { quien: 'Narrador' }); }
+      // Las líneas breves de exploración INTERRUMPEN cualquier locución pendiente: nunca se acumulan ni se repiten atrasadas.
+      if (linea) { if (it) this.enfoque = { x: it.x, y: it.y, z: it.z, t: 2.6 }; void this.voces.decirNarrador(linea, { quien: 'Narrador', interrumpir: true }); }
     }
   }
 
   private async accion(it: Interactivo): Promise<void> {
     const e = this.estado, id = it.id, ctx = this.ctx;
-    const run = async (actId: string, titulo: string, pasos: () => ReturnType<typeof A.arOrganizar>, op: { sinPistas?: boolean } = {}) => {
+    /** Misión o práctica: la actividad se abre en panel; al terminar se sincroniza el mundo y se anuncia el capítulo nuevo. */
+    const run = async (actId: string, titulo: string, pasos: () => A.Paso[], op: { sinPistas?: boolean } = {}) => {
       if (e.hecha(actId)) { this.ui.toast('Actividad ya completada. Puedes repasarla.', 2200); }
-      const antes = new Set(Object.keys({ ch1: 1, ch2: 1, ch3: 1, ch4: 1, ch5: 1, ch6: 1 }).filter((k) => e.flag(k)));
+      const antes = new Set(['ch1', 'ch2', 'ch3', 'ch4', 'ch5', 'ch6'].filter((k) => e.flag(k)));
       const ok = await this.conPanel(() => abrirAsistente(ctx, actId, titulo, pasos(), op));
       this.despuesActividad(ok, antes);
     };
@@ -561,15 +574,15 @@ export class Juego {
       case 'ascensor': { const a = this.mundo.ascensor; a.destino = a.y < 2.2 ? 4.5 : 0; this.audio.puerta(); this.ui.toast(a.destino > 1 ? 'El ascensor sube a la galería…' : 'El ascensor baja a la planta…', 2200); return; }
       case 'bajar_tecnico': this.ui.toast('Escalera al sector técnico (AR-01) ↓', 2500); return;
       case 'vest_credencial': case 'gal_doc': case 'ar_doc1': case 'ar_doc2': case 'lb_doc1': case 'lb_doc2': case 'lb_pantalla': case 'hid_doc': case 'mt_doc': case 'hg_nota': await this.doc(id); return;
-      case 'ar_term1': await run('ar_org', 'Terminal 1 · Recuperación de registros', () => A.arOrganizar(ctx, this.hooks)); return;
-      case 'ar_term2': await run('ar_cmp', 'Terminal 2 · Tabla frente a representación', () => A.arComparar(ctx)); return;
-      case 'ar_term3': await run('ar_est', 'Terminal 3 · Integridad de los datos', () => A.arEstimacion(ctx)); return;
-      case 'lb_mesa': await run('lab_mesa', 'Mesa de trazado · Calibración', () => A.labMesa(ctx)); return;
+      case 'ar_term1': await run('ar_org', 'Terminal 1 · Misión: recuperar y organizar los registros', () => A.arOrganizar(ctx, this.hooks)); return;
+      case 'ar_term2': await run('ar_cmp', 'Terminal 2 · Práctica opcional: tabla frente a representación', () => A.arComparar(ctx)); return;
+      case 'ar_term3': await run('ar_est', 'Terminal 3 · Práctica opcional: integridad de los datos', () => A.arEstimacion(ctx)); return;
+      case 'lb_mesa': return this.menuLaboratorio();
       case 'hid_consola': return this.menuHidraulica();
       case 'mt_panel': return this.menuMantenimiento();
       case 'carrito': return this.menuCarrito();
       case 'hg_consola': return this.menuCarrito(true);
-      case 'nc_val': await run('nuc_val', 'Consola de validación · Núcleo', () => A.nucValidacion(ctx)); return;
+      case 'nc_val': return this.menuNucleo();
       case 'nc_final': {
         if (!e.hecha('nuc_val')) { this.ui.toast('Primero completa la validación.'); return; }
         const ev = A.evaluacion(ctx, 'final'); const antes = new Set(['ch5']);
@@ -591,67 +604,127 @@ export class Juego {
     this.ui.toast(msg[nuevo]!, 5500);
     void this.transicionCapitulo(n);
   }
-  /** Transición cinematográfica entre capítulos (con «Saltar cinemática»); después el asistente explica qué se desbloqueó. */
+  /** Transición cinematográfica entre capítulos (con «Saltar cinemática»); se reproduce UNA sola vez por partida
+   *  (bandera propia) y después el asistente explica qué se desbloqueó. Evita transiciones repetidas y locuciones atrasadas. */
   private async transicionCapitulo(n: number): Promise<void> {
-    await new Promise((r) => setTimeout(r, 700));
+    const bandera = 'cineCap' + n;
+    if (this.estado.flag(bandera)) { this.av.alCompletarActividad(null, () => this.ctxVoz()); return; }
+    this.estado.setFlag(bandera);
+    await new Promise((r) => setTimeout(r, 550));
     if (this.modo === 'explorar' && n >= 1 && n <= 5) { await this.escena('cap' + n); if (n === 4) await this.escena('hangar'); this.entrarExploracion(); }
     this.av.alCompletarActividad(n, () => this.ctxVoz());
   }
 
+  /** Menú compacto de una consola: cada opción lanza una actividad. Se cierra de forma SEGURA con cualquier botón
+   *  (opciones, «Cerrar», ✕ o Escape) para que el personaje jamás quede sin controles ( ciclo de vida de paneles). */
+  private async menuOpciones(titulo: string, contenido: HTMLElement, items: Array<{ id: string; html: string; dis?: boolean }>): Promise<string | null> {
+    let elegido: string | null = null;
+    let cerrar = () => { /* se reasigna tras crear el panel */ };
+    const lista = h('div', { class: 'opciones' }, ...items.map((x) => h('button', { type: 'button', class: 'opcion', disabled: x.dis || null, onclick: () => { elegido = x.id; cerrar(); } }, h('span', { class: 'marca' }), h('span', { html: x.html }))));
+    contenido.append(lista);
+    await this.conPanel(async () => {
+      await new Promise<void>((res) => {
+        // Guardia única: tanto las opciones como el cierre del panel (✕/Cerrar/Escape/alCerrar) convergen aquí SIN recursión.
+        let cerrado = false;
+        const fin = () => { if (cerrado) return; cerrado = true; p.cerrar(); res(); };
+        const p = this.ui.panel(titulo, contenido, [], '', fin);
+        cerrar = fin;
+      });
+    }, 'examine');
+    return elegido;
+  }
+
+  private async menuLaboratorio(): Promise<void> {
+    const e = this.estado;
+    const sel = await this.menuOpciones('Mesa de trazado · LB-02', h('div', null, h('p', null, 'La mesa controla el tablero de calibración y el brazo robótico: todo lo que coloques aquí se dibuja también en el mundo.')), [
+      { id: 'mision', html: `<b>Misión: reconstruir la gráfica</b> ${e.hecha('lab_mesa') ? '✔' : ''}<br><small>Arrastra los siete puntos y traza la línea de la serie.</small>` },
+      { id: 'practica', html: `<b>Práctica opcional: escala e inconsistencia</b> ${e.hecha('lab_extra') ? '✔' : ''}<br><small>Elige la escala correcta y explica por qué la gráfica antigua engañaba.</small>` },
+    ]);
+    if (sel === 'practica') await this.conPanel(() => abrirAsistente(this.ctx, 'lab_extra', 'Laboratorio · Práctica opcional: escala e inconsistencia', A.labPractica(this.ctx)), 'examine');
+    else if (sel === 'mision') { const antes = new Set(['ch1', 'ch2', 'ch3', 'ch4', 'ch5', 'ch6'].filter((k) => e.flag(k))); const ok = await this.conPanel(() => abrirAsistente(this.ctx, 'lab_mesa', 'Misión: construir la gráfica de la serie', A.labMesa(this.ctx))); this.despuesActividad(ok, antes); }
+  }
+
   private async menuHidraulica(): Promise<void> {
     const e = this.estado, ctx = this.ctx;
-    const lista = h('div', { class: 'opciones' });
-    let elegido = -1;
-    A.EXPERIMENTOS.forEach((x, i) => lista.append(h('button', { type: 'button', class: 'opcion', onclick: () => { elegido = i; cerrar(); } }, h('span', { class: 'marca' }), h('span', { html: `<b>${x.titulo}</b> ${e.hecha(x.id) ? '✔ completado' : x.opcional ? '(opcional)' : ''}<br><small>${x.objetivo}</small>` }))));
-    let cerrar = () => { /* se reasigna */ };
-    await this.conPanel(async () => {
-      await new Promise<void>((res) => { const p = this.ui.panel('Consola hidráulica · Experimentos', h('div', null, h('p', { class: 'candado' }, '🔒 Los siete registros originales están protegidos: aquí solo se usan series hipotéticas.'), h('p', null, 'Cada experimento sigue el ciclo: predicción → modificación → observación → comparación → explicación.'), lista)); cerrar = () => { p.cerrar(); res(); }; p.el.parentElement?.querySelector('.btn.pri')?.addEventListener('click', () => res()); });
-    });
-    if (elegido >= 0) {
-      const x = A.EXPERIMENTOS[elegido]!; const antes = new Set(['ch1', 'ch2'].filter((k) => e.flag(k)));
-      const ok = await this.conPanel(() => abrirAsistente(ctx, x.id, `Cámara hidráulica · ${x.titulo}`, A.hidExperimento(ctx, this.hooks, elegido)), 'examine');
+    const sel = await this.menuOpciones('Consola hidráulica · CH-03', h('div', null,
+      h('p', null, 'Cada válvula mueve un depósito; la gráfica y los depósitos 3D responden al instante.'),
+      h('p', { class: 'candado' }, '🔒 Los siete registros originales están protegidos: aquí solo se usan series hipotéticas.')), [
+      { id: 'hid_1', html: `<b>Misión: producir las tres tendencias</b> ${e.hecha('hid_1') ? '✔' : ''}<br><small>Controla las válvulas hasta lograr serie creciente, tramo horizontal y ciclo completo.</small>` },
+      ...A.EXPERIMENTOS.slice(1).map((x, i) => ({ id: x.id, html: `<b>Práctica opcional: ${x.titulo}</b> ${e.hecha(x.id) ? '✔' : ''}<br><small>${x.objetivo}</small>`, dis: !e.flag('ch3') && i > 1 })),
+    ]);
+    if (!sel) { this.mundo.setTanques([0.4, 0.4, 0.4, 0.4, 0.4]); return; }
+    if (sel === 'hid_1') {
+      const antes = new Set(['ch1', 'ch2', 'ch3', 'ch4', 'ch5', 'ch6'].filter((k) => e.flag(k)));
+      const ok = await this.conPanel(() => abrirAsistente(ctx, 'hid_1', 'Misión: producir tendencias con las válvulas', A.hidMision(ctx, this.hooks)), 'examine');
       this.mundo.setTanques([0.4, 0.4, 0.4, 0.4, 0.4]); this.despuesActividad(ok, antes);
+      return;
     }
+    const k = A.EXPERIMENTOS.findIndex((x) => x.id === sel);
+    if (k > 0) await this.conPanel(() => abrirAsistente(ctx, sel!, `Cámara hidráulica · Práctica opcional: ${A.EXPERIMENTOS[k]!.titulo}`, A.hidExperimento(ctx, this.hooks, k)), 'examine');
   }
+
   private async menuMantenimiento(): Promise<void> {
-    const e = this.estado, ctx = this.ctx; let sel = '';
-    const defs: Array<[string, string, () => ReturnType<typeof A.mtClasificar>]> = [['mt_clas', '1 · Clasificar las variaciones', () => A.mtClasificar(ctx)], ['mt_mod', '2 · Reconstruir la secuencia de módulos', () => A.mtModulos(ctx)], ['mt_may', '3 · Identificar el mayor aumento', () => A.mtMayor(ctx)]];
-    const lista = h('div', { class: 'opciones' }, ...defs.map(([id, t]) => h('button', { type: 'button', class: 'opcion', onclick: () => { sel = id; cerrar(); } }, h('span', { class: 'marca' }), h('span', null, `${t} ${e.hecha(id) ? '✔' : ''}`))));
-    let cerrar = () => { /* */ };
-    await this.conPanel(async () => { await new Promise<void>((res) => { const p = this.ui.panel('Panel eléctrico · Mantenimiento', h('div', null, h('p', null, 'La alimentación del circuito está desconectada. Completa los tres módulos del mecanismo.'), lista)); cerrar = () => { p.cerrar(); res(); }; p.el.parentElement?.querySelector('.btn.pri')?.addEventListener('click', () => res()); }); });
-    const d = defs.find((x) => x[0] === sel); if (!d) return;
-    const antes = new Set(['ch1', 'ch2', 'ch3'].filter((k) => e.flag(k)));
-    const ok = await this.conPanel(() => abrirAsistente(ctx, d[0], `Mantenimiento · ${d[1]}`, d[2]()), 'interact'); this.despuesActividad(ok, antes);
+    const e = this.estado, ctx = this.ctx;
+    const sel = await this.menuOpciones('Panel eléctrico · MT-04', h('div', null, h('p', null, 'La alimentación del circuito está desconectada. El mecanismo responde a cada módulo que colocas.')), [
+      { id: 'mt_mod', html: `<b>Misión: reparar el mecanismo</b> ${e.hecha('mt_mod') ? '✔' : ''}<br><small>Coloca los módulos de variación en orden y calibra el medidor.</small>` },
+      { id: 'mt_clas', html: `<b>Práctica opcional: clasificar las variaciones</b> ${e.hecha('mt_clas') ? '✔' : ''}<br><small>Aumento, disminución o sin cambio en cada intervalo.</small>` },
+    ]);
+    if (sel === 'mt_mod') { const antes = new Set(['ch1', 'ch2', 'ch3', 'ch4', 'ch5', 'ch6'].filter((k) => e.flag(k))); const ok = await this.conPanel(() => abrirAsistente(ctx, 'mt_mod', 'Misión: reparar el mecanismo del circuito', A.mtMision(ctx)), 'interact'); this.despuesActividad(ok, antes); }
+    else if (sel === 'mt_clas') await this.conPanel(() => abrirAsistente(ctx, 'mt_clas', 'Mantenimiento · Práctica opcional: clasificar variaciones', A.mtClasificar(ctx)), 'interact');
+  }
+
+  private async menuNucleo(): Promise<void> {
+    const e = this.estado, ctx = this.ctx;
+    const sel = await this.menuOpciones('Consola de validación · NC-07', h('div', null, h('p', null, 'El núcleo conserva dos restauraciones de la serie y el historial del cierre. Compara, decide y registra tu veredicto.')), [
+      { id: 'nuc_val', html: `<b>Misión: comparar evidencias</b> ${e.hecha('nuc_val') ? '✔' : ''}<br><small>Detecta las inconsistencias y evalúa la afirmación del historial.</small>` },
+      { id: 'nuc_practica', html: `<b>Práctica opcional: cálculos y conclusión</b> ${e.hecha('nuc_practica') ? '✔' : ''}<br><small>Extremos, tasa media y conclusión escrita para tu docente.</small>` },
+    ]);
+    if (sel === 'nuc_val') { const antes = new Set(['ch1', 'ch2', 'ch3', 'ch4', 'ch5', 'ch6'].filter((k) => e.flag(k))); const ok = await this.conPanel(() => abrirAsistente(ctx, 'nuc_val', 'Misión: comparar evidencias y resolver el misterio', A.nucValidacion(ctx))); this.despuesActividad(ok, antes); }
+    else if (sel === 'nuc_practica') await this.conPanel(() => abrirAsistente(ctx, 'nuc_practica', 'Núcleo · Práctica opcional: cálculos y conclusión', A.nucPractica(ctx)));
   }
 
   /* ---------------- Carrito y recorrido ---------------- */
   private async menuCarrito(soloConsola = false): Promise<void> {
-    const e = this.estado, ctx = this.ctx; let accion = '';
-    const b = (id: string, t: string, dis = false) => h('button', { type: 'button', class: 'opcion', disabled: dis || null, onclick: () => { accion = id; cerrar(); } }, h('span', { class: 'marca' }), h('span', { html: t }));
-    const lista = h('div', { class: 'opciones' }, b('guiado', '<b>Recorrido guiado</b><br><small>Velocidad automática, pausa y repetición.</small>', soloConsola && false),
-      b('manual', `<b>Modo manual</b><br><small>${e.hecha('rec_guiado') ? 'Acelera y frena tú mismo.' : 'Se desbloquea tras el recorrido guiado.'}</small>`, !e.hecha('rec_guiado')),
-      e.hecha('rec_guiado') ? b('refl', `<b>Preguntas del recorrido</b> ${e.hecha('rec_refl') ? '✔' : ''}<br><small>Interpretación y límites de la interpolación.</small>`) : null);
-    let cerrar = () => { /* */ };
-    await this.conPanel(async () => { await new Promise<void>((res) => { const p = this.ui.panel(soloConsola ? 'Consola del circuito' : 'Carrito experimental', h('div', null, h('p', null, 'El riel se generó desde los siete registros: la altura es el nivel (escala constante) y la progresión es el tiempo. Los aros ámbar son registros originales; los tramos turquesa son estimaciones.'), lista)); cerrar = () => { p.cerrar(); res(); }; p.el.parentElement?.querySelector('.btn.pri')?.addEventListener('click', () => res()); }); });
-    if (accion === 'refl') { const antes = new Set(['ch1', 'ch2', 'ch3', 'ch4'].filter((k) => e.flag(k))); const ok = await this.conPanel(() => abrirAsistente(ctx, 'rec_refl', 'Recorrido · Interpretación', A.recReflexion(ctx))); this.despuesActividad(ok, antes); }
-    else if (accion === 'guiado' || accion === 'manual') {
+    const e = this.estado, ctx = this.ctx;
+    const sel = await this.menuOpciones(soloConsola ? 'Consola del circuito' : 'Carrito experimental', h('div', null,
+      h('p', null, 'El riel se generó desde los siete registros: la altura es el nivel (escala constante) y la progresión es el tiempo. Los aros ámbar son registros originales; los tramos turquesa son estimaciones.')), [
+      { id: 'guiado', html: `<b>Recorrido guiado</b> ${e.hecha('rec_guiado') ? '✔' : ''}<br><small>Sube, recorre el riel, interpreta la gráfica y llega al núcleo.</small>` },
+      { id: 'manual', html: `<b>Modo manual</b><br><small>${e.hecha('rec_guiado') ? 'Acelera y frena tú mismo.' : 'Se desbloquea tras el recorrido guiado.'}</small>`, dis: !e.hecha('rec_guiado') },
+      { id: 'refl', html: `<b>Práctica opcional: interpretación</b> ${e.hecha('rec_refl') ? '✔' : ''}<br><small>Qué viste en el recorrido y límites de la interpolación.</small>`, dis: !e.flag('ch5') },
+    ]);
+    if (sel === 'refl') { await this.conPanel(() => abrirAsistente(ctx, 'rec_refl', 'Recorrido · Práctica opcional: interpretación', A.recReflexion(ctx))); return; }
+    if (sel === 'guiado' || sel === 'manual') {
       if (!e.flag('circuitoCine')) { e.setFlag('circuitoCine'); await this.escena('circuito'); this.entrarExploracion(); }
-      this.iniciarRecorrido(accion);
+      this.iniciarRecorrido(sel as ModoCarrito);
     }
   }
 
   private iniciarRecorrido(modo: ModoCarrito): void {
     this.modo = 'recorrido'; this.ride.modo = modo; this.ride.fin = false; this.input.activo = false; this.input.limpiarPulsos(); this.ui.setPrompt(null);
-    this.control.reiniciar(modo); this.ride.ultimaGraf = -1;
+    this.control.reiniciar(modo); this.ride.ultimaGraf = -1; this.ride.ultQuiz = -1; this.ui.rideQuizOcultar();
     this.carrito.grupo.visible = true; this.carrito.grupo.add(this.prota.grupo); this.prota.grupo.position.set(0, 0.22, -0.16); this.prota.grupo.rotation.set(0, 0, 0); this.prota.grupo.visible = true;
     this.prota.reproducir('sit', 0.1); setTimeout(() => { if (this.modo === 'recorrido') this.prota.reproducir('drive', 0.3); }, 650);
     this.ui.mostrarHud(false); this.ui.mostrarTactil(false); this.ui.mostrarRide(true); this.ui.els.rManual!.style.display = modo === 'manual' ? '' : 'none'; this.ui.els.rRep!.style.display = 'none';
-    this.ui.els.rPausa!.textContent = '⏸'; this.ride.ico = '⏸'; this.mundo.mostrar('atrio', ['hangar', 'nucleo']);
+    this.ui.els.rPausa!.textContent = '⏸'; this.ride.ico = '⏸'; this.mundo.mostrar('atrio', ['hangar', 'nucleo', 'vestibulo']);
     this.actualizarCarrito(0); this.camPos.copy(this.camera.position);
     Bus.emit({ t: 'carrito', fase: 'inicio' });
     this.ui.toast(modo === 'guiado' ? 'Recorrido guiado: puedes pausar y cambiar de cámara (C) sin reiniciar.' : 'Modo manual: acelera (W/▲) y frena (S/■).', 4500);
   }
   private cambiarCamara(): void { this.ride.camara = this.ride.camara === 'primera' ? 'tercera' : 'primera'; this.audio.clic(); this.prota.grupo.visible = this.ride.camara === 'tercera'; this.ui.toast(this.ride.camara === 'primera' ? 'Cámara: primera persona' : 'Cámara: tercera persona', 1800); }
+  /** Pregunta breve sobre el tramo que viene (respuesta con retroalimentación inmediata; sin intentos ni penalización). */
+  private quizRiel(k: number): void {
+    const reg = DATASET_DISENO.registros, a = reg[k]!, b = reg[k + 1]!;
+    const d = Math.round((b.nivel - a.nivel) * 10) / 10, corr = d > 0 ? 0 : d < 0 ? 1 : 2;
+    const verbo = d > 0 ? 'sube' : d < 0 ? 'baja' : 'queda horizontal';
+    this.ui.rideQuiz(`Registro ● ${a.dia}: ${formatear(a.nivel)} m. ¿Qué hará el riel hacia el ${b.dia.toLowerCase()}?`, ['Sube ▲', 'Baja ▼', 'Se mantiene ＝'], (i) => {
+      const bien = i === corr;
+      const exp = bien
+        ? `Exacto: el nivel pasa de ${formatear(a.nivel)} a ${formatear(b.nivel)} m (${formatear(d, 1, true)} m): ${d === 0 ? 'variación nula' : `el nivel ${d > 0 ? 'aumenta' : 'disminuye'}`}, así que el riel ${verbo}.`
+        : `Observa la gráfica: el nivel pasa de ${formatear(a.nivel)} a ${formatear(b.nivel)} m (${formatear(d, 1, true)} m), así que el riel ${verbo} hacia el ${b.dia.toLowerCase()}.`;
+      this.ui.rideQuizRespuesta(exp, bien);
+      if (bien) this.audio.ok(); else this.audio.clic();
+    });
+  }
   private actualizarCarrito(dt: number): void {
     const m = this.riel.en(this.control.s); const c = this.carrito.grupo;
     c.position.set(m.x, m.y, m.z); c.rotation.set(-Math.asin(Math.max(-1, Math.min(1, m.ty))), Math.atan2(m.tx, m.tz), 0, 'YXZ');
@@ -677,6 +750,9 @@ export class Juego {
     this.prota.actualizar(dt); this.nodo.actualizar(dt, null, null);
     // HUD
     const nivel = this.riel.nivelEn(m.t), reg = Math.abs(m.t - Math.round(m.t)) < 0.04, dia = DATASET_DISENO.registros[Math.round(Math.min(6, Math.max(0, m.t)))]!.dia;
+    // Mini-interacción breve en cada registro (exploratoria: nunca cuenta como intento; se puede ignorar)
+    const kr = Math.round(m.t);
+    if (reg && kr < 6 && kr !== this.ride.ultQuiz && !this.control.pausa) { this.ride.ultQuiz = kr; this.quizRiel(kr); }
     this.ui.els.rVel!.textContent = `${formatear(this.control.v)} m/s`;
     this.ui.els.rEstado!.textContent = this.control.fin ? '■ Llegada' : this.control.pausa ? '⏸ Pausa' : this.ride.modo === 'guiado' ? '▶ Guiado' : '▶ Manual';
     this.ui.els.rLect!.innerHTML = reg ? `<b class="tag reg">● REGISTRADO</b> ${dia}: ${formatear(DATASET_DISENO.registros[Math.round(m.t)]!.nivel)} m` : `<b class="tag est">◌ ESTIMADO</b> ≈ ${formatear(nivel)} m · entre ${DATASET_DISENO.registros[Math.floor(m.t)]!.dia.slice(0, 3)} y ${DATASET_DISENO.registros[Math.min(6, Math.floor(m.t) + 1)]!.dia.slice(0, 3)}`;
@@ -685,20 +761,17 @@ export class Juego {
     if (this.control.fin && !this.ride.fin) this.llegada();
   }
   private async llegada(): Promise<void> {
-    this.ride.fin = true; this.audio.rumble(0); this.audio.ok(); this.ui.els.rRep!.style.display = ''; this.ui.els.rManual!.style.display = 'none';
-    const e = this.estado; if (this.ride.modo === 'guiado') { e.act('rec_guiado'); e.evidencia('rec_guiado', 'recorrido', 'completado'); e.completar('rec_guiado'); } else { e.act('rec_manual'); e.completar('rec_manual'); }
+    this.ride.fin = true; this.audio.rumble(0); this.audio.ok(); this.ui.rideQuizOcultar(); this.ui.els.rRep!.style.display = ''; this.ui.els.rManual!.style.display = 'none';
+    const e = this.estado; const antes = new Set(['ch1', 'ch2', 'ch3', 'ch4', 'ch5', 'ch6'].filter((k) => e.flag(k)));
+    if (this.ride.modo === 'guiado') { e.act('rec_guiado'); e.evidencia('rec_guiado', 'recorrido', 'completado'); e.completar('rec_guiado'); } else { e.act('rec_manual'); e.completar('rec_manual'); }
+    // La misión del hangar ES el recorrido: al llegar se anuncia el desbloqueo (núcleo) sin cuestionarios adicionales.
+    this.despuesActividad(true, antes);
     this.ui.toast('Llegada a la plataforma. Puedes repetir el recorrido o salir del carrito.', 4000);
-    await new Promise((r) => setTimeout(r, 1800)); if (this.modo !== 'recorrido') return;
-    const antes = new Set(['ch1', 'ch2', 'ch3', 'ch4'].filter((k) => e.flag(k)));
-    if (this.ride.modo === 'guiado' && !e.hecha('rec_refl')) {
-      this.salirRecorrido(true, true); await this.doc('llegada'); this.interAct = null;
-      const ok = await this.conPanel(() => abrirAsistente(this.ctx, 'rec_refl', 'Recorrido · Interpretación', A.recReflexion(this.ctx)), 'examine'); this.despuesActividad(ok, antes);
-    }
   }
   /** Sale del carrito: a la plataforma de llegada si el recorrido terminó; si no, a la de salida. */
   private salirRecorrido(silencioso = false, llegada = false): void {
     if (this.modo !== 'recorrido') return;
-    this.audio.rumble(0); Bus.emit({ t: 'carrito', fase: 'fin' }); this.maq.carritoEstado(0, 0); this.carrito.grupo.remove(this.prota.grupo); this.scene.add(this.prota.grupo); this.prota.reproducir('stand', 0.1);
+    this.audio.rumble(0); Bus.emit({ t: 'carrito', fase: 'fin' }); this.maq.carritoEstado(0, 0); this.ui.rideQuizOcultar(); this.carrito.grupo.remove(this.prota.grupo); this.scene.add(this.prota.grupo); this.prota.reproducir('stand', 0.1);
     const fin = llegada || this.ride.fin; const p = fin && this.control.fin ? this.plano.llegada : this.plano.salida;
     this.ponerProta(p.x, p.y, p.z, fin ? Math.PI * 0.5 : Math.PI * 1.5); this.camYaw = this.yaw - Math.PI;
     if (!fin) { this.carrito.grupo.position.set(0, -50, 0); }
@@ -706,6 +779,8 @@ export class Juego {
     if (!silencioso) this.entrarExploracion(); else { this.modo = 'panel'; this.ui.mostrarRide(false); this.ui.mostrarHud(true); }
     this.zonaId = null; this.tZona = 0; this.actualizarZona();
     if (!fin) { /* el carrito vuelve a su posición de salida */ this.control.reiniciar('guiado'); this.actualizarCarrito(0); this.carrito.grupo.visible = true; }
+    // Registro de cierre: al bajarse en la plataforma de llegada se lee el documento (desde exploración, sin romper el recorrido)
+    if (fin && !silencioso && !this.estado.p.docs.includes('llegada')) void this.doc('llegada');
     setTimeout(() => { this.prota.reproducir('idle', 0.3); }, 700);
   }
 

@@ -10,6 +10,8 @@ import { h, mezclar } from './Dom';
 export interface Resultado { ok: boolean; msg: string }
 export interface Paso {
   id: string; titulo: string; intro?: string; seccion?: string;
+  /** Texto del botón principal para este paso (por defecto «Comprobar ✓»; p. ej. «Comenzar ▶» en pasos de demostración). */
+  boton?: string;
   render: (host: HTMLElement) => void;
   verificar: () => Resultado;
   pistas?: string[];
@@ -47,7 +49,7 @@ export function abrirAsistente(ctx: CtxAsistente, actId: string, titulo: string,
       barra.style.width = `${(i / pasos.length) * 100}%`;
       intro.innerHTML = p.intro ?? ''; host.innerHTML = ''; fb.className = 'fb'; fb.innerHTML = '';
       p.render(host);
-      bOk.textContent = 'Comprobar ✓'; bOk.disabled = false;
+      bOk.textContent = p.boton ?? 'Comprobar ✓'; bOk.disabled = false;
       const total = p.pistas?.length ?? 0;
       bPista.style.display = total ? '' : 'none'; bPista.disabled = false; bPista.textContent = `💡 Pista (${Math.min(pistasMostradas, total)}/${total})`;
       (panel.querySelector('.cuerpo') as HTMLElement).scrollTop = 0;
@@ -77,7 +79,7 @@ export function abrirAsistente(ctx: CtxAsistente, actId: string, titulo: string,
       ctx.sonido(r.ok ? 'ok' : 'mal');
       if (r.ok) {
         verificado = true; bPista.disabled = true; barra.style.width = `${((i + 1) / pasos.length) * 100}%`;
-        bOk.textContent = i < pasos.length - 1 ? 'Siguiente ›' : 'Finalizar ✔';
+        bOk.textContent = i < pasos.length - 1 ? (pasos[i + 1]?.boton ?? 'Siguiente ›') : 'Finalizar ✔';
       }
     });
     cargar();
@@ -147,11 +149,12 @@ export function ordenar(host: HTMLElement, tarjetas: string[], ranuras: string[]
   host.append(h('p', { class: 'ayuda-ord' }, 'Toca una tarjeta y luego la posición donde va. Toca una posición ocupada para devolver la tarjeta.'), pool, lista);
   const pintar = () => {
     pool.innerHTML = ''; lista.innerHTML = '';
-    for (const c of orden) if (!slots.includes(c)) pool.append(h('button', { type: 'button', class: `tarjeta ${sel === c ? 'sel' : ''}`, onclick: () => { sel = sel === c ? null : c; pintar(); } }, tarjetas[c]));
+    // Las tarjetas y sus contenidos los genera el propio juego (HTML de confianza: día en negrita, signos de variación…)
+    for (const c of orden) if (!slots.includes(c)) pool.append(h('button', { type: 'button', class: `tarjeta ${sel === c ? 'sel' : ''}`, onclick: () => { sel = sel === c ? null : c; pintar(); } }, h('span', { html: tarjetas[c] })));
     if (!pool.children.length) pool.append(h('span', { class: 'vacio' }, 'Todas las tarjetas están colocadas.'));
-    ranuras.forEach((r, k) => lista.append(h('button', { type: 'button', class: `ranura ${slots[k] !== null ? 'llena' : ''} ${sel !== null && slots[k] === null ? 'libre' : ''}`, 'aria-label': `${r}: ${slots[k] !== null ? tarjetas[slots[k]!] : 'vacía'}`, onclick: () => {
+    ranuras.forEach((r, k) => lista.append(h('button', { type: 'button', class: `ranura ${slots[k] !== null ? 'llena' : ''} ${sel !== null && slots[k] === null ? 'libre' : ''}`, 'aria-label': `${r}: ${slots[k] !== null ? tarjetas[slots[k]!]!.replace(/<[^>]*>/g, ' ').replace(/\s+/g, ' ') : 'vacía'}`, onclick: () => {
       if (sel !== null) { slots[k] = sel; sel = null; } else if (slots[k] !== null) slots[k] = null; pintar(); alCambiar?.();
-    } }, h('small', null, r), h('b', null, slots[k] !== null ? tarjetas[slots[k]!]! : '＋'))));
+    } }, h('small', null, r), h('b', { html: slots[k] !== null ? tarjetas[slots[k]!]! : '＋' }))));
   };
   pintar();
   return { colocadas: () => [...slots], limpiar: () => { slots.fill(null); sel = null; pintar(); } };

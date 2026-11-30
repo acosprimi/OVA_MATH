@@ -5,18 +5,20 @@
  *  - Cada frase se pronuncia por separado y su subtítulo se muestra en sincronía.
  *  - Sin voz instalada (o canal silenciado) los subtítulos siguen avanzando con una duración estimada: jamás bloquea.
  *  - Con dos voces locales se usan voces distintas; con una sola se diferencian por tono y ritmo.
+ *  - El síntesis se «despierta» DENTRO del gesto del usuario (botón Jugar/Continuar) para que el narrador comience
+ *    sin una segunda interacción; si el navegador bloquea la voz, se reintenta automáticamente en el próximo toque/tecla.
  */
 export type Canal = 'narrador' | 'asistente';
 export type Tono = 'narrador' | 'nodo' | 'sistema' | 'grabacion' | 'asistente';
 const TONOS: Record<Tono, { pitch: number; rate: number }> = {
-  narrador: { pitch: 0.55, rate: 0.82 }, nodo: { pitch: 1.3, rate: 1.04 }, sistema: { pitch: 0.95, rate: 0.93 },
-  grabacion: { pitch: 0.7, rate: 0.87 }, asistente: { pitch: 1.12, rate: 1.03 },
+  narrador: { pitch: 0.6, rate: 1.0 }, nodo: { pitch: 1.3, rate: 1.08 }, sistema: { pitch: 0.95, rate: 1.0 },
+  grabacion: { pitch: 0.7, rate: 0.96 }, asistente: { pitch: 1.12, rate: 1.08 },
 };
 const HOMBRE = /jorge|diego|pablo|enrique|juan|carlos|ra[uú]l|miguel|antonio|male|hombre|[aá]lvaro|andr[eé]s|sergio|luis|david|alonso|tom[aá]s/i;
 const MUJER = /m[oó]nica|paulina|helena|laura|sabina|luc[ií]a|elena|mar[ií]a|female|mujer|marisol|carmen|camila|valentina|esperanza|sof[ií]a|catalina|dalia|elvira|paloma|paola/i;
 
 export type SubCb = (canal: Canal, quien: string, texto: string | null) => void;
-export interface OpcionesDecir { quien?: string; tono?: Tono; forzar?: boolean }
+export interface OpcionesDecir { quien?: string; tono?: Tono; forzar?: boolean; /** Corta cualquier narración pendiente y habla de inmediato (líneas cortas de exploración). */ interrumpir?: boolean }
 
 /** Divide en frases (sin lookbehind para ser compatible con Safari antiguo). */
 export function frases(texto: string): string[] {
@@ -27,7 +29,8 @@ export function frases(texto: string): string[] {
   }
   return out.length ? out : [texto.trim()].filter(Boolean);
 }
-export const estimarMs = (texto: string, rate = 0.9): number => Math.max(1200, (texto.replace(/\s+/g, ' ').length * 70) / rate);
+/** Estimación de duración (ms) sin voz: ~16 caracteres/s a ritmo 1.0. */
+export const estimarMs = (texto: string, rate = 1): number => Math.max(900, (texto.replace(/\s+/g, ' ').length * 62) / Math.max(0.5, rate));
 
 export class Voces {
   readonly soporte: boolean;
@@ -37,18 +40,29 @@ export class Voces {
   mute: Record<Canal, boolean> = { narrador: false, asistente: false };
   onSub: SubCb = () => { /* sin subtítulos */ };
   hablandoN = false; hablandoA = false;
+  /** true si el navegador rechazó la voz por falta de gesto/permiso: se reintenta en la próxima interacción. */
+  bloqueado = false;
   private pendN = 0;
   private epoch: Record<Canal, number> = { narrador: 0, asistente: 0 };
   private actual: { canal: Canal; fin: () => void } | null = null;
   private colaN: Promise<unknown> = Promise.resolve();
   private subSeq = 0;
   private ultima: Record<Canal, { texto: string; op: OpcionesDecir }> = { narrador: { texto: '', op: {} }, asistente: { texto: '', op: {} } };
+  private reintentar: (() => void) | null = null;
 
   constructor() {
     this.soporte = typeof speechSynthesis !== 'undefined' && typeof SpeechSynthesisUtterance !== 'undefined';
     if (this.soporte) {
       this.cargar();
       try { speechSynthesis.addEventListener('voiceschanged', () => this.cargar()); } catch { /* navegador sin eventos */ }
+      // Si el navegador bloqueó la voz (p. ej. sin gesto previo), el próximo toque o tecla la desbloquea y repite la frase.
+      const gesto = () => {
+        if (!this.reintentar) return;
+        const f = this.reintentar; this.reintentar = null; this.despertar();
+        setTimeout(f, 90);
+      };
+      document.addEventListener('pointerdown', gesto, true);
+      document.addEventListener('keydown', gesto, true);
     }
   }
   private cargar(): void {
@@ -70,17 +84,46 @@ export class Voces {
   get ocupadoNarrador(): boolean { return this.hablandoN || this.pendN > 0; }
   fijar(canal: Canal, vol: number, mute: boolean): void { this.vol[canal] = Math.max(0, Math.min(1, vol)); this.mute[canal] = mute; if (this.actual?.canal === canal && (mute || vol <= 0.01)) { try { speechSynthesis.cancel(); } catch { /* */ } } }
 
+  /**
+   * Desbloqueo del síntesis DEBE llamarse dentro de un gesto del usuario (clic en «Jugar»/«Continuar»):
+   * limpia colas atascadas, pronuncia un utterance mudo y deja el motor en «reproduciendo».
+   * Así la primera frase del narrador suena sin pedir una segunda interacción.
+   */
+  despertar(): void {
+    if (!this.soporte) return;
+    try {
+      if (this.reintentar) return; // hay una frase esperando reintento: no se cancela
+      speechSynthesis.cancel();
+      if (!this.lista.length) this.cargar();
+      const u = new SpeechSynthesisUtterance(' '); u.volume = 0; u.rate = 2;
+      const v = this.vN ?? this.vA; if (v) u.voice = v; u.lang = v?.lang || 'es-ES';
+      speechSynthesis.speak(u);
+      speechSynthesis.resume();
+    } catch { /* el juego sigue con subtítulos */ }
+  }
+
   private pronunciar(frase: string, canal: Canal, tono: Tono): Promise<void> {
     return new Promise((res) => {
       const t = TONOS[tono], voz = canal === 'narrador' ? this.vN : this.vA, est = estimarMs(frase, t.rate);
       let hecho = false; let tm: ReturnType<typeof setTimeout> | undefined;
-      const fin = () => { if (hecho) return; hecho = true; if (tm) clearTimeout(tm); if (this.actual?.fin === fin) this.actual = null; res(); };
+      const fin = () => { if (hecho) return; hecho = true; if (tm) clearTimeout(tm); this.reintentar = null; if (this.actual?.fin === fin) this.actual = null; res(); };
+      const esperarReintento = () => {
+        // El navegador pidió un gesto (típico tras recargar o en iOS/Android): la frase queda en pausa hasta el próximo toque/tecla.
+        this.bloqueado = true; this.reintentar = () => {
+          const p = this.pronunciar(frase, canal, tono); void p.then(() => { this.bloqueado = false; res(); });
+        };
+      };
       this.actual = { canal, fin };
       const audible = this.soporte && !!voz && !this.mute[canal] && this.vol[canal] > 0.01;
       if (audible) {
         try {
           const u = new SpeechSynthesisUtterance(frase); u.voice = voz; u.lang = voz!.lang || 'es-ES'; u.pitch = t.pitch; u.rate = t.rate; u.volume = this.vol[canal];
-          u.onend = fin; u.onerror = fin; speechSynthesis.speak(u); tm = setTimeout(fin, est * 2.6 + 2500);
+          u.onend = fin; u.onerror = (ev) => { const n = (ev as SpeechSynthesisErrorEvent).error; if (n === 'not-allowed' || n === 'synthesis-failed' || n === 'synthesis-unavailable') esperarReintento(); else fin(); };
+          speechSynthesis.speak(u);
+          try { speechSynthesis.resume(); } catch { /* */ }
+          tm = setTimeout(() => { if (!hecho) { // el motor nunca respondió (bug conocido de algunos Android): seguir sin bloquear
+            try { speechSynthesis.cancel(); } catch { /* */ } fin();
+          } }, est * 2.2 + 2000);
         } catch { tm = setTimeout(fin, est); }
       } else tm = setTimeout(fin, est);
     });
@@ -90,6 +133,7 @@ export class Voces {
 
   /** Narrador: se encola, tiene prioridad y detiene al asistente. Resuelve true si terminó, false si se canceló. */
   decirNarrador(texto: string, op: OpcionesDecir = {}): Promise<boolean> {
+    if (op.interrumpir && this.ocupadoNarrador) this.cancelar('narrador');
     const tk = this.epoch.narrador, tono = op.tono ?? 'narrador', quien = op.quien ?? 'Narrador';
     this.ultima.narrador = { texto, op }; this.pendN++; this.cancelar('asistente');
     const prev = this.colaN;
@@ -136,10 +180,10 @@ export class Voces {
     for (const c of cs) this.onSub(c, '', null);
   }
   detener(): void { this.cancelar(); }
-  pausar(v: boolean): void { if (!this.soporte) return; try { if (v) speechSynthesis.pause(); else speechSynthesis.resume(); } catch { /* */ } }
+  pausar(v: boolean): void { if (!this.soporte) return; try { if (v) { if (document.hidden) speechSynthesis.pause(); } else speechSynthesis.resume(); } catch { /* */ } }
   probar(canal: Canal): Promise<boolean> {
     return canal === 'narrador'
-      ? this.decirNarrador('Esto es una prueba de la voz del narrador. Los archivos del CES-07 guardan más de lo que parece.', { quien: 'Narrador (prueba)' })
+      ? this.decirNarrador('Esto es una prueba de la voz del narrador. Los archivos del CES-07 guardan más de lo que parece.', { quien: 'Narrador (prueba)', interrumpir: true })
       : this.decirAsistente('Esto es una prueba de la voz del asistente. Sigue la ruta iluminada hasta el objetivo.', { quien: 'Asistente (prueba)', forzar: true });
   }
 }
