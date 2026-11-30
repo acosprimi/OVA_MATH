@@ -16,7 +16,11 @@
     "check": "npm run typecheck && npm test && npm run build && npm run verify:html",
     "glb:test": "node scripts/make-test-glb.mjs",
     "verify:offline": "node scripts/offline-run.mjs dist/index.html",
-    "verify:browser": "node scripts/interactive-check.mjs dist/index.html capturas"
+    "verify:browser": "node scripts/verificar-navegador.mjs dist/index.html capturas",
+    "test:track": "tsx --test tests/track.test.ts tests/coaster.test.ts",
+    "test:world": "tsx --test tests/world.test.ts",
+    "test:pedagogy": "tsx --test tests/retos.test.ts",
+    "test:integration": "tsx --test tests/track.test.ts tests/world.test.ts tests/coaster.test.ts"
   },
   "dependencies": {
     "three": "0.187.0"

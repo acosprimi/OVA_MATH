@@ -24,3 +24,6 @@ Estado: **no se ha realizado ninguna prueba en Android**. Esta guía es el proce
 - [ ] Sin solicitudes externas (en Chrome de escritorio: `chrome://inspect` → Network, para depurar)
 
 Registra los resultados tal cual, incluso los negativos.
+
+## Actualización (Fases 2–11)
+Además de la lista anterior, comprobar en el Android real: (1) la exploración horizontal con joystick y cámara táctil, (2) el aviso de orientación en vertical, (3) la bitácora en vertical (una página por pantalla) y la hoja que gira, (4) completar el diagnóstico y el Capítulo 1, (5) el recorrido guiado y manual con ambas cámaras, (6) el FPS aproximado en el atrio y en el recorrido, (7) guardar, cerrar, reabrir y **Exportar/Importar** respaldo. Registrar resultados tal cual, incluso negativos. **Estado: NO PROBADO por quien implementó estas fases.**

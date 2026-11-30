@@ -1,0 +1,577 @@
+import * as THREE from 'three';
+import { Estado } from './core/Estado';
+import { SaveStore, browserStorage } from './storage/SaveStore';
+import { AudioFx } from './engine/AudioFx';
+import { Input } from './characters/Input';
+import { Protagonista } from './characters/Protagonista';
+import { Nodo7 } from './characters/Nodo7';
+import { generarPlano, zonaDe, type Interactivo, type Plano } from './world/Plano';
+import { Colisiones } from './world/Colisiones';
+import { Mundo, type EstadoBaliza } from './world/Mundo';
+import { crearRiel } from './coaster/Circuito';
+import { ControlCarrito, type ModoCarrito } from './coaster/Control';
+import { CarritoMesh } from './coaster/CarritoMesh';
+import { RielMesh } from './coaster/RielMesh';
+import { DATASET_DISENO } from './coaster/Dataset';
+import { formatear } from './pedagogy/MathEngine';
+import { Bitacora } from './journal/Bitacora';
+import { UI } from './interface/UI';
+import { svgGrafica } from './interface/Graficas';
+import { h } from './interface/Dom';
+import { abrirAsistente, type CtxAsistente } from './interface/Asistente';
+import * as A from './interface/Actividades';
+import { AYUDA_NODO, ESCENAS, PUERTAS, PUERTA_DE, objetivoActual, type Plano3 } from './narrative/Historia';
+
+type Modo = 'carga' | 'menu' | 'cine' | 'explorar' | 'panel' | 'recorrido';
+const v3 = (a: [number, number, number]) => new THREE.Vector3(a[0], a[1], a[2]);
+const ss = (t: number) => t * t * (3 - 2 * t);
+
+export class Juego {
+  readonly renderer: THREE.WebGLRenderer; readonly scene = new THREE.Scene(); readonly camera = new THREE.PerspectiveCamera(62, 1, 0.1, 420);
+  readonly estado: Estado; readonly audio = new AudioFx(); readonly input: Input; readonly ui: UI; readonly bit: Bitacora;
+  readonly plano: Plano = generarPlano(); readonly col: Colisiones; readonly mundo: Mundo;
+  readonly riel = crearRiel(); readonly control: ControlCarrito; readonly carrito = new CarritoMesh();
+  readonly prota = new Protagonista(); readonly nodo = new Nodo7();
+  private modo: Modo = 'carga';
+  private pos = { x: 0, y: 0, z: 50 }; private yaw = Math.PI; private camYaw = 0; private camPitch = 0.28; private vy = 0; private suelo = true; private tAire = 0; private aterrizando = 0;
+  private t = 0; private zonaId: string | null = null; private tZona = 0; private tPos = 0; private tBal = 0; private tPaso = 0;
+  private cine: { shots: Plano3[]; i: number; t: number; nombre: string; resolve: () => void } | null = null;
+  private cineMove: { x0: number; z0: number; x1: number; z1: number; dur: number; t: number } | null = null;
+  private energiaTween: { dur: number; t: number } | null = null;
+  private puertaAbierta = new Set<string>();
+  private camPos = new THREE.Vector3(); private camLook = new THREE.Vector3();
+  private ride = { camara: 'tercera' as 'primera' | 'tercera', modo: 'guiado' as ModoCarrito, ultimaGraf: -1, fin: false };
+  private fpsAcc = 0; private fpsN = 0; private fpsT = 0; private autoBajada = false;
+  private tactil = false; private listo = false; private ctx!: CtxAsistente;
+  private interAct: Interactivo | null = null;
+  private rielMesh!: RielMesh;
+
+  constructor(readonly canvas: HTMLCanvasElement) {
+    const store = new SaveStore(browserStorage()); this.estado = new Estado(store);
+    this.tactil = window.matchMedia?.('(pointer: coarse)').matches || navigator.maxTouchPoints > 0; document.body.classList.toggle('tactil', this.tactil);
+    this.renderer = new THREE.WebGLRenderer({ canvas, antialias: this.estado.p.ajustes.calidad !== 'baja', powerPreference: 'high-performance' });
+    this.col = new Colisiones(this.plano.cajas, this.plano.suelos);
+    this.ui = new UI(this.estado, this.plano, {
+      nueva: () => this.nuevaPartida(), continuar: () => this.continuar(), bitacora: (s) => { void this.abrirBitacora(s); }, reanudar: () => this.reanudar(), volverMenu: () => this.volverMenu(),
+      aplicarAjustes: () => this.aplicarAjustes(), leerDoc: (id) => { void A.mostrarDoc(this.ctx, id); }, clic: () => this.audio.clic(), importar: (j) => this.estado.importar(j),
+      reiniciar: () => { this.estado.reiniciar(); this.estado.p.iniciado = false; this.estado.guardar(true); this.ui.menuPrincipal(this.listo); }, guardar: () => { this.estado.guardar(true); return this.estado.guardadoOk === true; },
+      nodoNivel: (n) => (AYUDA_NODO[objetivoActual(this.estado).clave] ?? AYUDA_NODO.fin!)[n]!, salirRide: () => this.salirRecorrido(false),
+    });
+    const e = this.ui.els;
+    this.input = new Input({ joystick: e.joystick!, zonaCamara: e.zonaCamara!, canvas, btnSaltar: e.btnSaltar!, btnCorrer: e.btnCorrer!, btnInteractuar: e.btnInteractuar!, btnAcel: e.bAcel!, btnFreno: e.bFreno! });
+    this.ctx = { estado: this.estado, abrirBitacora: (s) => { void this.abrirBitacora(s); }, sonido: (n) => { if (n === 'ok') this.audio.ok(); else if (n === 'mal') this.audio.mal(); else this.audio.clic(); }, capas: this.ui.capas };
+    this.bit = new Bitacora(this.estado, this.ui.capas, () => this.audio.clic());
+    this.mundo = new Mundo(this.plano, this.col, this.scene, this.estado.p.ajustes.calidad === 'baja' ? 2 : 4);
+    this.control = new ControlCarrito(this.riel);
+    this.scene.add(this.camera);
+    this.prota.grupo.visible = false; this.scene.add(this.prota.grupo);
+    this.nodo.colocar(3, 1.5, 1.4); this.scene.add(this.nodo.grupo); this.nodo.setEstado('apagado');
+    this.carrito.grupo.visible = false; this.scene.add(this.carrito.grupo);
+    this.bindUI();
+    window.addEventListener('resize', () => this.resize()); this.resize();
+    (window as unknown as { __sinu: unknown }).__sinu = { estado: this.estado, juego: this, act: A };
+  }
+
+  /* ---------------- Arranque y carga progresiva ---------------- */
+  async iniciar(): Promise<void> {
+    const orden = this.mundo.pendientes(); const n = orden.length;
+    const nombres: Record<string, string> = { exterior: 'acceso exterior', vestibulo: 'vestíbulo', atrio: 'atrio central', laboratorio: 'laboratorio', archivo: 'archivo subterráneo', camara: 'cámara hidráulica', mantenimiento: 'mantenimiento', hangar: 'hangar', nucleo: 'núcleo de control' };
+    for (let k = 0; k < 3; k++) { this.ui.cargaProgreso((k + 1) / (n + 1), `Cargando ${nombres[orden[k]!]}`); await new Promise((r) => setTimeout(r, 16)); this.mundo.construirZona(orden[k]!); }
+    this.rielMesh = new RielMesh(this.riel, this.plano.soportes); this.scene.add(this.rielMesh.grupo);
+    this.mundo.mostrar(null); this.aplicarAjustes(); this.sincronizarMundo();
+    this.modo = 'menu'; this.ui.mostrarTactil(false); this.ui.mostrarHud(false); this.carrito.grupo.visible = true; this.actualizarCarrito(0); this.ui.cargaProgreso(0.7, 'Escena lista'); this.ui.ocultarCarga(); this.ui.menuPrincipal(false);
+    this.camPos.set(10, 6, 9); requestAnimationFrame(this.tick);
+    // las demás zonas se construyen en segundo plano mientras se ve el menú (no bloquea la interfaz)
+    for (let k = 3; k < n; k++) { await new Promise((r) => setTimeout(r, 30)); this.mundo.construirZona(orden[k]!); }
+    this.listo = true; this.mundo.setBaliza('x', 'oculto'); this.sincronizarMundo(); if (this.modo === 'menu') this.ui.menuPrincipal(true);
+  }
+
+  private bindUI(): void {
+    const e = this.ui.els;
+    e.omitir!.onclick = () => this.omitirEscena();
+    e.rPausa!.onclick = () => { this.control.pausa = !this.control.pausa; this.audio.clic(); };
+    e.rCam!.onclick = () => this.cambiarCamara(); e.rRep!.onclick = () => this.iniciarRecorrido(this.ride.modo); e.rSalir!.onclick = () => this.salirRecorrido(false);
+    e.bNodo!.onclick = () => { this.audio.clic(); this.ui.panelNodo(objetivoActual(this.estado).clave); this.nodo.proyectar('Ayuda disponible\n(en silencio)'); };
+    document.addEventListener('pointerdown', () => { if (this.audio.estado !== 'activo') void this.audio.activar().then(() => this.audio.ajustes(this.estado.p.ajustes.musica, this.estado.p.ajustes.efectos)); }, { passive: true });
+  }
+
+  private resize(): void {
+    const w = window.innerWidth, h = window.innerHeight; this.renderer.setSize(w, h, false); this.camera.aspect = w / h; this.camera.updateProjectionMatrix();
+  }
+
+  aplicarAjustes(): void {
+    const aj = this.estado.p.ajustes, dpr = window.devicePixelRatio || 1;
+    this.renderer.setPixelRatio(aj.calidad === 'baja' ? Math.min(dpr, 1) * 0.8 : aj.calidad === 'media' ? Math.min(dpr, 1.5) : Math.min(dpr, 2));
+    this.resize(); this.mundo.setCalidad(aj.calidad); this.ui.aplicarAjustesVisuales(aj); this.audio.ajustes(aj.musica, aj.efectos);
+    this.ride.camara = aj.camaraPrimeraPersona ? 'primera' : this.ride.camara; this.estado.guardar();
+  }
+
+  /** Sincroniza puertas, balizas, energía, tablero y objetivos con el progreso. */
+  sincronizarMundo(): void {
+    const e = this.estado;
+    for (const p of this.plano.puertas) { const ok = PUERTAS[p.id]!.abre(e); this.mundo.setPuerta(p.id, this.puertaAbierta.has(p.id), ok); }
+    this.mundo.actualizarTablero(e.p.registros, e.flag('epilogo'));
+    this.mundo.historialPantalla(e.flag('ch6') ? 'abierto' : 'bloqueado');
+    const n = Object.keys({ ch1: 1, ch2: 1, ch3: 1, ch4: 1, ch5: 1, ch6: 1 }).filter((k) => e.flag(k)).length;
+    const base = e.flag('epilogo') ? 1 : 0.38 + 0.09 * n;
+    for (const z of this.plano.zonas) this.mundo.energia[z.id] = base;
+    this.mundo.energia.hangar = e.flag('epilogo') ? 1 : e.flag('ch4') ? 0.95 : 0.2; this.mundo.energia.nucleo = e.flag('epilogo') ? 1 : e.flag('ch5') ? 0.9 : 0.3;
+    this.mundo.energia.exterior = 0.6;
+    this.ui.setProgreso(e.recuperados);
+    const o = objetivoActual(e); const z = this.plano.zonas.find((q) => q.id === o.zona);
+    this.ui.setObjetivo(o.texto, z ? `${z.codigo} · ${z.nombre}` : '');
+    this.actualizarBalizas(o.objetivoId);
+  }
+
+  private estadoBaliza(it: Interactivo, objetivoId: string): EstadoBaliza {
+    const e = this.estado, id = it.id;
+    if (it.tipo === 'puerta') { const pid = PUERTA_DE[id]; return pid && !PUERTAS[pid]!.abre(e) ? 'bloq' : 'oculto'; }
+    const act = (a: string, req = true): EstadoBaliza => (e.hecha(a) ? 'hecho' : req ? 'disp' : 'bloq');
+    switch (id) {
+      case 'consola_central': return e.flag('diag') ? 'hecho' : 'disp';
+      case 'ar_term1': return act('ar_org'); case 'ar_term2': return act('ar_cmp'); case 'ar_term3': return act('ar_est');
+      case 'lb_mesa': return act('lab_mesa'); case 'hid_consola': return e.flag('ch3') ? 'hecho' : 'disp'; case 'mt_panel': return e.flag('ch4') ? 'hecho' : 'disp';
+      case 'carrito': return act('rec_guiado'); case 'hg_consola': return e.hecha('rec_guiado') ? (e.hecha('rec_refl') ? 'hecho' : 'disp') : 'oculto';
+      case 'nc_val': return act('nuc_val'); case 'nc_final': return act('nuc_final', e.hecha('nuc_val')); case 'nc_historial': return e.flag('historial') ? 'hecho' : e.flag('ch6') ? 'disp' : 'bloq';
+      case 'tablero': case 'nodo7': case 'ascensor': case 'bajar_tecnico': return 'oculto';
+    }
+    if (it.tipo === 'documento' || id === 'vest_credencial') return e.p.docs.includes(id) ? 'oculto' : 'disp';
+    return id === objetivoId ? 'disp' : 'oculto';
+  }
+  private actualizarBalizas(objetivoId: string): void { for (const it of this.plano.interactivos) this.mundo.setBaliza(it.id, this.estadoBaliza(it, objetivoId)); }
+
+  /* ---------------- Flujo de partida ---------------- */
+  private async nuevaPartida(): Promise<void> {
+    this.estado.reiniciar(); this.estado.p.iniciado = true; this.puertaAbierta.clear(); this.col.abiertas.clear();
+    this.pos = { x: 0, y: 0, z: 50 }; this.yaw = Math.PI; this.camYaw = 0; this.prota.grupo.visible = false;
+    this.sincronizarMundo(); this.ui.aplicarAjustesVisuales(this.estado.p.ajustes);
+    await this.escena('intro');
+    this.ponerProta(0, 0, 25.5, Math.PI); this.entrarExploracion();
+    this.ui.toast('Mueve con el joystick/WASD · Interactúa con ✋/E · Bitácora 📖/B', 6000);
+  }
+  private continuar(): void {
+    const p = this.estado.p; this.puertaAbierta.clear(); this.col.abiertas.clear();
+    if (p.flags.porton || p.flags.intro) { this.col.abiertas.add('porton'); this.puertaAbierta.add('porton'); }
+    const ps = p.pos ?? { x: 0, y: 0, z: 22, yaw: Math.PI };
+    this.ponerProta(ps.x, ps.y, ps.z, ps.yaw); this.camYaw = ps.yaw - Math.PI; this.sincronizarMundo();
+    if (p.flags.ch4) { this.mundo.energia.hangar = 0.95; }
+    this.entrarExploracion();
+  }
+  private ponerProta(x: number, y: number, z: number, yaw: number): void {
+    this.pos = { x, y, z }; this.yaw = yaw; this.vy = 0; this.suelo = true; this.prota.grupo.visible = true;
+    this.prota.grupo.position.set(x, y, z); this.prota.grupo.rotation.y = yaw; this.camYaw = yaw - Math.PI;
+  }
+  private entrarExploracion(): void {
+    this.modo = 'explorar'; this.input.activo = true; this.input.limpiarPulsos(); this.ui.mostrarHud(true); this.ui.mostrarTactil(this.tactil); this.ui.mostrarRide(false);
+    this.ui.els.menu!.hidden = true; this.ui.els.cine!.hidden = true; this.ui.ocultarSub(); this.ui.fundido(0, 300); this.zonaId = null; this.tZona = 0;
+    this.prota.reproducir('idle'); this.sincronizarMundo();
+    this.nodo.grupo.visible = true; if (this.estado.flag('nodoIntro')) this.nodo.setEstado(this.nodo.estado === 'apagado' ? 'espera' : this.nodo.estado);
+  }
+  private volverMenu(): void {
+    if (this.modo === 'recorrido') this.salirRecorrido(true);
+    this.estado.p.pos = { x: this.pos.x, y: this.pos.y, z: this.pos.z, yaw: this.yaw }; this.estado.guardar(true);
+    this.modo = 'menu'; this.ui.mostrarHud(false); this.ui.mostrarTactil(false); this.prota.grupo.visible = false; this.mundo.mostrar(null); this.ui.menuPrincipal(this.listo);
+  }
+  private reanudar(): void { if (this.modo === 'panel') { this.modo = 'explorar'; this.input.activo = true; this.input.limpiarPulsos(); } }
+  async abrirBitacora(s?: string): Promise<void> {
+    const antes = this.modo; if (antes === 'explorar') { this.modo = 'panel'; this.input.activo = false; }
+    await this.bit.abrir(s);
+    if (antes === 'explorar' && this.modo === 'panel') { this.modo = 'explorar'; this.input.activo = true; this.input.limpiarPulsos(); }
+  }
+  private pausar(): void { if (this.modo !== 'explorar') return; this.modo = 'panel'; this.input.activo = false; this.ui.pausa(); }
+
+  /* ---------------- Cinemáticas ---------------- */
+  private escena(nombre: string): Promise<void> {
+    return new Promise((resolve) => {
+      const shots = ESCENAS[nombre]!; this.modo = 'cine'; this.input.activo = false; this.ui.mostrarHud(false); this.ui.mostrarTactil(false); this.ui.mostrarRide(false);
+      this.ui.els.menu!.hidden = true; this.ui.els.cine!.hidden = false; this.ui.els.cineTitulo!.textContent = '';
+      const vista = { intro: 'exterior', nodo: 'atrio', hangar: 'hangar', revelacion: 'nucleo', epilogo: 'nucleo' }[nombre] ?? 'atrio';
+      this.mundo.mostrar(vista); this.mundo.ocultarBalizas(true); this.prota.grupo.visible = nombre !== 'hangar';
+      this.cine = { shots, i: -1, t: 0, nombre, resolve }; this.siguienteShot();
+    });
+  }
+  private siguienteShot(): void {
+    const c = this.cine!; c.i++; c.t = 0;
+    if (c.i >= c.shots.length) { this.terminarEscena(); return; }
+    const s = c.shots[c.i]!; this.ui.els.cineTitulo!.textContent = '';
+    if (s.negro) { this.ui.els.cineTitulo!.textContent = s.texto ?? ''; this.ui.ocultarSub(); this.ui.fundido(s.negro[0], 0); setTimeout(() => this.ui.fundido(s.negro![1], s.dur * 600), 30); }
+    else if (s.texto) this.ui.subtitulo(s.quien ?? '', s.texto, 0, true);
+    if (s.accion) this.accionEscena(s.accion, s);
+    if (c.nombre === 'nodo' && c.i === 1) this.nodo.setEstado('escaneo');
+  }
+  private accionEscena(a: string, s: Plano3): void {
+    switch (a) {
+      case 'prota_camina': this.ponerProta(0, 0, 38.5, Math.PI); this.cineMove = { x0: 0, z0: 38.5, x1: 0, z1: 29.5, dur: s.dur, t: 0 }; this.prota.reproducir('walk'); break;
+      case 'abrir_porton': this.abrirPuerta('porton'); this.estado.setFlag('intro'); this.cineMove = { x0: 0, z0: 29.5, x1: 0, z1: 20.5, dur: s.dur, t: 0 }; this.prota.reproducir('walk'); break;
+      case 'nodo_activa': this.ponerProta(0, 0, 7.5, Math.PI); this.nodo.grupo.visible = true; this.nodo.colocar(3, 1.55, 1.4); this.nodo.setEstado('activacion'); this.audio.notificar(); this.estado.setFlag('nodoIntro'); this.prota.reproducir('idle'); break;
+      case 'luces_hangar': this.mundo.energia.hangar = 0.95; this.audio.puerta(); this.estado.setFlag('luces_hangar'); break;
+      case 'historial_abre': this.ponerProta(0, 4.5, -16.1, Math.PI); this.prota.reproducir('examine'); this.mundo.historialTexto(['REPRODUCIENDO…', 'GRABACIÓN · INVESTIGADOR', 'RESP. DE VALIDACIÓN'], '#37c28a'); this.audio.notificar(); break;
+      case 'mostrar_orden': this.mundo.historialTexto(['ORDEN DE SUSPENSIÓN', 'CES-07 · SUSP-07', 'AUTORIZA: RESP. VALIDACIÓN', 'CREDENCIAL: ID-0417'], '#d04a3c'); this.audio.mal(); break;
+      case 'responsable': this.ui.els.cineTitulo!.textContent = 'RESPONSABLE IDENTIFICADO: USTED'; this.mundo.historialTexto(['RESPONSABLE IDENTIFICADO', '>> USTED <<', 'ID-0417'], '#e5a84b'); this.audio.notificar(); break;
+      case 'luces_progresivas': this.energiaTween = { dur: s.dur, t: 0 }; this.mundo.actualizarTablero(this.estado.p.registros, true); this.mundo.historialTexto(['MODO SEGURO ACTIVO', 'SERIE ORIGINAL RESTAURADA'], '#37c28a'); this.prota.reproducir('interact'); break;
+      case 'sesion08': this.mundo.pantallaSecundaria(true); this.audio.notificar(); this.prota.reproducir('idle'); break;
+    }
+  }
+  private omitirEscena(): void { const c = this.cine; if (!c) return; for (let k = c.i; k < c.shots.length; k++) { const s = c.shots[k]!; if (s.accion && k > c.i) this.accionEscena(s.accion, s); } this.cineMove = null; this.terminarEscena(); }
+  private terminarEscena(): void {
+    const c = this.cine!; this.cine = null; this.cineMove = null; this.ui.ocultarSub(); this.ui.els.cine!.hidden = true; this.ui.els.cineTitulo!.textContent = ''; this.ui.fundido(0, 300); this.mundo.ocultarBalizas(false);
+    if (c.nombre === 'intro') { this.estado.setFlag('intro'); this.abrirPuerta('porton'); }
+    c.resolve();
+  }
+  private abrirPuerta(id: string): void { this.puertaAbierta.add(id); this.col.abiertas.add(id); this.mundo.setPuerta(id, true, true); this.audio.puerta(); }
+
+  private actualizarCine(dt: number): void {
+    const c = this.cine; if (!c) return;
+    const s = c.shots[c.i]; if (!s) return;
+    c.t += dt; const u = Math.min(1, c.t / s.dur), k = ss(u);
+    this.camera.position.lerpVectors(v3(s.from), v3(s.to), k);
+    const look = s.look2 ? new THREE.Vector3().lerpVectors(v3(s.look), v3(s.look2), k) : v3(s.look);
+    this.camera.lookAt(look);
+    if (this.cineMove) { const m = this.cineMove; m.t += dt; const f = Math.min(1, m.t / m.dur); this.pos.x = m.x0 + (m.x1 - m.x0) * f; this.pos.z = m.z0 + (m.z1 - m.z0) * f; this.prota.grupo.position.set(this.pos.x, 0, this.pos.z); this.prota.grupo.rotation.y = Math.atan2(m.x1 - m.x0, m.z1 - m.z0); if (f >= 1) { this.cineMove = null; this.prota.reproducir('idle'); } }
+    if (this.energiaTween) { const e = this.energiaTween; e.t += dt; const f = Math.min(1, e.t / e.dur); for (const z of this.plano.zonas) this.mundo.energia[z.id] = Math.max(this.mundo.energia[z.id] ?? 0.4, 0.4 + 0.6 * f); if (f >= 1) this.energiaTween = null; }
+    this.prota.actualizar(dt);
+    if (c.t >= s.dur + 0.15) this.siguienteShot();
+  }
+
+  /* ---------------- Exploración ---------------- */
+  private actualizarExploracion(dt: number): void {
+    const inp = this.input; inp.actualizar();
+    const aj = this.estado.p.ajustes, cm = inp.consumirCamara();
+    this.camYaw += cm.yaw * aj.sensCamara; this.camPitch = Math.max(-0.35, Math.min(1.1, this.camPitch + cm.pitch * aj.sensCamara));
+    const activo = this.modo === 'explorar';
+    // movimiento
+    const mx = activo ? inp.moveX : 0, my = activo ? inp.moveY : 0, mag = Math.min(1, Math.hypot(mx, my));
+    const fx = -Math.sin(this.camYaw), fz = -Math.cos(this.camYaw), rx = Math.cos(this.camYaw), rz = -Math.sin(this.camYaw);
+    const dx = fx * my + rx * mx, dz = fz * my + rz * mx; const dl = Math.hypot(dx, dz);
+    const vel = (inp.correr ? 5.6 : 3.0) * mag * (aj.sensJoystick > 0 ? 1 : 1);
+    if (dl > 0.01 && mag > 0.05) {
+      this.col.mover(this.pos, (dx / dl) * vel * dt, (dz / dl) * vel * dt, 0.34);
+      const objetivo = Math.atan2(dx, dz); let d = objetivo - this.yaw; d = Math.atan2(Math.sin(d), Math.cos(d)); this.yaw += d * Math.min(1, dt * 11);
+    }
+    // gravedad y suelo
+    if (this.suelo) {
+      const g = this.col.suelo(this.pos.x, this.pos.z, this.pos.y, 0.6);
+      if (g === null || this.pos.y - g > 0.62) { this.suelo = false; this.vy = 0; } else this.pos.y = g;
+      if (this.suelo && activo && inp.consumirSalto()) { this.vy = 6.4; this.suelo = false; this.audio.salto(); }
+    } else {
+      this.vy -= 19 * dt; this.pos.y += this.vy * dt; this.tAire += dt;
+      const g = this.col.suelo(this.pos.x, this.pos.z, this.pos.y - this.vy * dt + 0.02, 0.02);
+      if (g !== null && this.pos.y <= g && this.vy <= 0) { this.pos.y = g; this.suelo = true; if (this.tAire > 0.35) { this.aterrizando = 0.34; this.audio.paso(); } this.tAire = 0; this.vy = 0; }
+      if (this.pos.y < -12) { const r = this.plano.spawn; this.ponerProta(0, 0, 14, Math.PI); void r; }
+    }
+    if (this.suelo) this.tAire = 0;
+    // animación
+    const p = this.prota; p.grupo.position.set(this.pos.x, this.pos.y, this.pos.z); p.grupo.rotation.y = this.yaw;
+    this.aterrizando = Math.max(0, this.aterrizando - dt);
+    if (this.modo === 'explorar' || this.modo === 'panel') {
+      if (!this.suelo) p.reproducir(this.vy > 0.5 ? 'jump' : 'fall', 0.12);
+      else if (this.aterrizando > 0) p.reproducir('land', 0.08);
+      else if (this.panelAnim) p.reproducir(this.panelAnim, 0.2);
+      else if (mag > 0.08) { p.reproducir(inp.correr ? 'run' : 'walk', 0.2); p.velocidadAnim(Math.max(0.6, mag * 1.1)); }
+      else p.reproducir('idle', 0.25);
+    }
+    p.actualizar(dt);
+    if (this.suelo && mag > 0.15) { this.tPaso -= dt; if (this.tPaso <= 0) { this.audio.paso(); this.tPaso = inp.correr ? 0.28 : 0.46; } }
+    this.camaraTercera(dt);
+    // NODO-7 (opcional): solo sigue al jugador si el asistente está activado
+    const sigue = this.estado.p.ajustes.nodoAyuda && this.estado.flag('nodoIntro');
+    const objN = sigue ? new THREE.Vector3(this.pos.x - Math.cos(this.yaw) * 1.1 - Math.sin(this.yaw) * 0.6, this.pos.y + 1.7, this.pos.z + Math.sin(this.yaw) * 1.1 - Math.cos(this.yaw) * 0.6) : null;
+    this.nodo.actualizar(dt, objN, new THREE.Vector3(this.pos.x, this.pos.y + 1.4, this.pos.z));
+    if (!sigue && this.estado.flag('nodoIntro') && this.nodo.estado === 'espera') this.nodo.anclaje.set(3, 1.5, 1.4);
+    if (activo) this.interaccion(dt);
+    // zona y puertas
+    this.tZona -= dt; if (this.tZona <= 0) { this.tZona = 0.3; this.actualizarZona(); }
+    this.actualizarPuertas();
+    // guardar posición periódicamente
+    this.tPos += dt; if (this.tPos > 5 && activo) { this.tPos = 0; this.estado.p.pos = { x: this.pos.x, y: this.pos.y, z: this.pos.z, yaw: this.yaw }; this.estado.guardar(); }
+    if (activo) {
+      if (inp.pulso('pausa')) this.pausar();
+      else if (inp.pulso('mapa')) this.ui.mapa(this.pos, this.objetivoMapa());
+      else if (inp.pulso('bitacora')) void this.abrirBitacora();
+      else if (inp.pulso('nodo') && this.estado.p.ajustes.nodoAyuda) this.ui.els.bNodo!.click();
+    }
+  }
+  private panelAnim: string | null = null;
+  private objetivoMapa(): { x: number; y: number; z: number; texto: string } | undefined { const o = objetivoActual(this.estado); const it = this.plano.interactivos.find((i) => i.id === o.objetivoId); return it ? { x: it.x, y: it.y, z: it.z, texto: o.texto } : undefined; }
+
+  private camaraTercera(dt: number): void {
+    const dist = 4.1, head = new THREE.Vector3(this.pos.x, this.pos.y + 1.55, this.pos.z);
+    const cp = Math.cos(this.camPitch), des = new THREE.Vector3(head.x + Math.sin(this.camYaw) * cp * dist, head.y + Math.sin(this.camPitch) * dist, head.z + Math.cos(this.camYaw) * cp * dist);
+    const t = this.col.rayo(head.x, head.y, head.z, des.x, des.y, des.z);
+    if (t < 1) { const f = Math.max(0.12, t - 0.06); des.lerpVectors(head, des, f); }
+    this.camPos.lerp(des, 1 - Math.exp(-14 * dt)); if (this.camPos.distanceTo(des) > 6) this.camPos.copy(des);
+    this.camera.position.copy(this.camPos); this.camLook.lerp(head, 1 - Math.exp(-16 * dt)); this.camera.lookAt(this.camLook);
+  }
+
+  private actualizarZona(): void {
+    const z = zonaDe(this.plano, this.pos.x, this.pos.y + 0.3, this.pos.z), id = z?.id ?? this.zonaId;
+    if (id !== this.zonaId) {
+      this.zonaId = id; this.mundo.mostrar(id); this.audio.setZona(id);
+      const zz = this.plano.zonas.find((q) => q.id === id); if (zz && this.modo === 'explorar') this.ui.setZonaEtq(`${zz.codigo} · ${zz.nombre}`);
+      if (id === 'atrio' && this.estado.flag('intro') && !this.estado.flag('nodoIntro') && this.modo === 'explorar') void this.escenaNodo();
+    }
+  }
+  private async escenaNodo(): Promise<void> { await this.escena('nodo'); this.entrarExploracion(); this.ponerProta(0, 0, 8.5, Math.PI); this.sincronizarMundo(); this.ui.toast('Objetivo: diagnóstico inicial en la consola central.', 5000); }
+
+  private actualizarPuertas(): void {
+    for (const p of this.plano.puertas) {
+      const ok = PUERTAS[p.id]!.abre(this.estado); const d = Math.hypot(p.x - this.pos.x, p.z - this.pos.z), dy = Math.abs(p.y - this.pos.y);
+      const abierta = this.puertaAbierta.has(p.id);
+      if (ok && !abierta && d < 4.6 && dy < 3.2) { this.abrirPuerta(p.id); }
+      else if (abierta && (d > 7.5 || dy > 4) && p.id !== 'porton') { this.puertaAbierta.delete(p.id); this.col.abiertas.delete(p.id); this.mundo.setPuerta(p.id, false, ok); }
+    }
+  }
+
+  /* ---------------- Interacción ---------------- */
+  private textoPrompt(it: Interactivo): { t: string; bloq: boolean } | null {
+    const e = this.estado;
+    if (it.tipo === 'puerta') { const pid = PUERTA_DE[it.id]!; return PUERTAS[pid]!.abre(e) ? null : { t: PUERTAS[pid]!.motivo, bloq: true }; }
+    switch (it.id) {
+      case 'consola_central': return { t: e.flag('diag') ? 'EXAMINAR CONSOLA · informe' : 'EXAMINAR CONSOLA · diagnóstico inicial', bloq: false };
+      case 'carrito': return { t: 'SUBIR AL CARRITO', bloq: false }; case 'ascensor': return { t: this.mundo.ascensor.y < 2.2 ? 'ASCENSOR · subir a la galería' : 'ASCENSOR · bajar a la planta', bloq: false };
+      case 'nodo7': return { t: 'EXAMINAR NODO-7', bloq: false }; case 'tablero': return { t: 'EXAMINAR TABLERO DE REGISTROS', bloq: false };
+      case 'nc_final': return e.hecha('nuc_val') ? { t: 'EXAMINAR VERIFICACIÓN FINAL', bloq: false } : { t: 'Primero completa la validación del núcleo', bloq: true };
+      case 'nc_historial': return e.flag('ch6') ? { t: 'ABRIR HISTORIAL RESTRINGIDO', bloq: false } : { t: 'Historial restringido: completa la validación y la verificación final', bloq: true };
+      case 'hg_consola': return { t: 'EXAMINAR CONSOLA DEL CIRCUITO', bloq: false }; case 'bajar_tecnico': return { t: 'Escalera al sector técnico (AR-01)', bloq: false };
+    }
+    return { t: `${it.tipo === 'documento' ? 'LEER' : 'EXAMINAR'} ${it.nombre.toUpperCase()}`, bloq: false };
+  }
+  private interaccion(_dt: number): void {
+    let mejor: Interactivo | null = null, md = 1e9;
+    for (const it of this.plano.interactivos) {
+      const d = Math.hypot(it.x - this.pos.x, it.z - this.pos.z);
+      if (d > it.r || Math.abs(it.y - this.pos.y) > 2.4) continue;
+      if (it.id === 'nodo7' && !this.nodo.grupo.visible) continue;
+      if (it.tipo === 'puerta' && PUERTAS[PUERTA_DE[it.id]!]!.abre(this.estado)) continue;
+      if (d < md) { md = d; mejor = it; }
+    }
+    this.interAct = mejor;
+    if (!mejor) { this.ui.setPrompt(null); this.input.pulso('interactuar'); return; }
+    const tp = this.textoPrompt(mejor); this.ui.setPrompt(tp?.t ?? null, tp?.bloq ?? false);
+    if (this.input.pulso('interactuar') && tp) { if (tp.bloq) { this.ui.toast(tp.t); this.audio.mal(); } else void this.accion(mejor); }
+  }
+
+  private async conPanel<T>(f: () => Promise<T>, anim: string | null = 'examine'): Promise<T> {
+    this.modo = 'panel'; this.input.activo = false; this.ui.setPrompt(null); this.panelAnim = anim; this.audio.clic();
+    this.prota.reproducir(anim ?? 'idle'); this.rotarHacia();
+    try { return await f(); } finally { this.panelAnim = null; if (this.modo === 'panel') { this.modo = 'explorar'; this.input.activo = true; this.input.limpiarPulsos(); } this.sincronizarMundo(); }
+  }
+  private rotarHacia(): void { const it = this.interAct; if (it && it.id !== 'ascensor') { this.yaw = Math.atan2(it.x - this.pos.x, it.z - this.pos.z); this.prota.grupo.rotation.y = this.yaw; } }
+
+  private hooks: A.Hooks = { registro: () => { this.audio.ok(); this.mundo.actualizarTablero(this.estado.p.registros); this.ui.setProgreso(this.estado.recuperados); }, tanques: (v) => this.mundo.setTanques(v) };
+
+  private async doc(id: string): Promise<void> {
+    const nueva = !this.estado.p.docs.includes(id);
+    await this.conPanel(() => A.mostrarDoc(this.ctx, id));
+    if (nueva) { this.audio.notificar(); this.ui.toast('Documento guardado en «Documentos y pistas».', 3200); }
+  }
+
+  private async accion(it: Interactivo): Promise<void> {
+    const e = this.estado, id = it.id, ctx = this.ctx;
+    const run = async (actId: string, titulo: string, pasos: () => ReturnType<typeof A.arOrganizar>, op: { sinPistas?: boolean } = {}) => {
+      if (e.hecha(actId)) { this.ui.toast('Actividad ya completada. Puedes repasarla.', 2200); }
+      const antes = new Set(Object.keys({ ch1: 1, ch2: 1, ch3: 1, ch4: 1, ch5: 1, ch6: 1 }).filter((k) => e.flag(k)));
+      const ok = await this.conPanel(() => abrirAsistente(ctx, actId, titulo, pasos(), op));
+      this.despuesActividad(ok, antes);
+    };
+    switch (id) {
+      case 'consola_central': {
+        if (e.flag('diag')) { this.conPanel(async () => this.ui.informe(), 'examine'); return; }
+        const ev = A.evaluacion(ctx, 'diag');
+        const ok = await this.conPanel(() => abrirAsistente(ctx, 'diag', 'Diagnóstico inicial · Atrio A-00', ev.pasos, { sinPistas: true, ocultarResultado: true }));
+        if (ok) { e.setFlag('diag'); await this.conPanel(() => A.resumenEvaluacion(ctx, 'diag')); this.audio.puerta(); this.ui.toast('Credencial verificada: se abrió el acceso AR-01 (escalera del sector técnico).', 5500); this.sincronizarMundo(); }
+        return;
+      }
+      case 'tablero': { await this.conPanel(() => A.modal(ctx, 'Tablero de registros', `<p>${e.recuperados}/7 registros recuperados. ${e.recuperados === 7 ? 'La serie está completa; falta validarla.' : 'Recupera los registros en el archivo subterráneo.'}</p><p class="nota">Datos simulados con fines educativos.</p>`)); return; }
+      case 'nodo7': {
+        if (e.flag('ch3') && !e.p.docs.includes('nodo_log')) { await this.doc('nodo_log'); return; }
+        this.nodo.proyectar('Registro reconocido:\nID-0417\nSin ayuda activa'); await this.conPanel(() => A.modal(ctx, 'NODO-7', `<p>NODO-7 permanece en silencio. Reconoce tu perfil pero no puede completar el historial.</p><p>Si quieres ayuda opcional, actívala en <b>Configuración → Asistente</b>; entonces aparecerá el botón 🤖 en pantalla.</p>`)); return;
+      }
+      case 'ascensor': { const a = this.mundo.ascensor; a.destino = a.y < 2.2 ? 4.5 : 0; this.audio.puerta(); this.ui.toast(a.destino > 1 ? 'El ascensor sube a la galería…' : 'El ascensor baja a la planta…', 2200); return; }
+      case 'bajar_tecnico': this.ui.toast('Escalera al sector técnico (AR-01) ↓', 2500); return;
+      case 'vest_credencial': case 'gal_doc': case 'ar_doc1': case 'ar_doc2': case 'lb_doc1': case 'lb_doc2': case 'lb_pantalla': case 'hid_doc': case 'mt_doc': case 'hg_nota': await this.doc(id); return;
+      case 'ar_term1': await run('ar_org', 'Terminal 1 · Recuperación de registros', () => A.arOrganizar(ctx, this.hooks)); return;
+      case 'ar_term2': await run('ar_cmp', 'Terminal 2 · Tabla frente a representación', () => A.arComparar(ctx)); return;
+      case 'ar_term3': await run('ar_est', 'Terminal 3 · Integridad de los datos', () => A.arEstimacion(ctx)); return;
+      case 'lb_mesa': await run('lab_mesa', 'Mesa de trazado · Calibración', () => A.labMesa(ctx)); return;
+      case 'hid_consola': return this.menuHidraulica();
+      case 'mt_panel': return this.menuMantenimiento();
+      case 'carrito': return this.menuCarrito();
+      case 'hg_consola': return this.menuCarrito(true);
+      case 'nc_val': await run('nuc_val', 'Consola de validación · Núcleo', () => A.nucValidacion(ctx)); return;
+      case 'nc_final': {
+        if (!e.hecha('nuc_val')) { this.ui.toast('Primero completa la validación.'); return; }
+        const ev = A.evaluacion(ctx, 'final'); const antes = new Set(['ch5']);
+        const ok = await this.conPanel(() => abrirAsistente(ctx, 'nuc_final', 'Verificación final · otra serie simulada', ev.pasos, { sinPistas: true, ocultarResultado: true }));
+        if (ok) { await this.conPanel(() => A.resumenEvaluacion(ctx, 'final')); this.despuesActividad(true, antes); }
+        return;
+      }
+      case 'nc_historial': return this.finalHistoria();
+    }
+  }
+
+  private despuesActividad(ok: boolean, antes: Set<string>): void {
+    this.sincronizarMundo();
+    if (!ok) return;
+    const nuevo = ['ch1', 'ch2', 'ch3', 'ch4', 'ch5', 'ch6'].find((k) => this.estado.flag(k) && !antes.has(k));
+    if (!nuevo) return;
+    this.audio.ok();
+    const msg: Record<string, string> = { ch1: 'Capítulo 1 completado: se abrió el laboratorio (LB-02) en el atrio.', ch2: 'Capítulo 2 completado: se abrió la cámara hidráulica (CH-03).', ch3: 'Capítulo 3 completado: se abrió mantenimiento (MT-04).', ch4: 'Capítulo 4 completado: se restauró la alimentación del hangar.', ch5: 'Capítulo 5 completado: se abrió el núcleo (NC-07) desde la galería.', ch6: 'Capítulo 6 completado: el historial restringido está disponible.' };
+    this.ui.toast(msg[nuevo]!, 5500);
+    if (nuevo === 'ch4') { setTimeout(async () => { if (this.modo !== 'explorar') return; await this.escena('hangar'); this.entrarExploracion(); }, 1200); }
+  }
+
+  private async menuHidraulica(): Promise<void> {
+    const e = this.estado, ctx = this.ctx;
+    const lista = h('div', { class: 'opciones' });
+    let elegido = -1;
+    A.EXPERIMENTOS.forEach((x, i) => lista.append(h('button', { type: 'button', class: 'opcion', onclick: () => { elegido = i; cerrar(); } }, h('span', { class: 'marca' }), h('span', { html: `<b>${x.titulo}</b> ${e.hecha(x.id) ? '✔ completado' : x.opcional ? '(opcional)' : ''}<br><small>${x.objetivo}</small>` }))));
+    let cerrar = () => { /* se reasigna */ };
+    await this.conPanel(async () => {
+      await new Promise<void>((res) => { const p = this.ui.panel('Consola hidráulica · Experimentos', h('div', null, h('p', { class: 'candado' }, '🔒 Los siete registros originales están protegidos: aquí solo se usan series hipotéticas.'), h('p', null, 'Cada experimento sigue el ciclo: predicción → modificación → observación → comparación → explicación.'), lista)); cerrar = () => { p.cerrar(); res(); }; p.el.parentElement?.querySelector('.btn.pri')?.addEventListener('click', () => res()); });
+    });
+    if (elegido >= 0) {
+      const x = A.EXPERIMENTOS[elegido]!; const antes = new Set(['ch1', 'ch2'].filter((k) => e.flag(k)));
+      const ok = await this.conPanel(() => abrirAsistente(ctx, x.id, `Cámara hidráulica · ${x.titulo}`, A.hidExperimento(ctx, this.hooks, elegido)), 'examine');
+      this.mundo.setTanques([0.4, 0.4, 0.4, 0.4, 0.4]); this.despuesActividad(ok, antes);
+    }
+  }
+  private async menuMantenimiento(): Promise<void> {
+    const e = this.estado, ctx = this.ctx; let sel = '';
+    const defs: Array<[string, string, () => ReturnType<typeof A.mtClasificar>]> = [['mt_clas', '1 · Clasificar las variaciones', () => A.mtClasificar(ctx)], ['mt_mod', '2 · Reconstruir la secuencia de módulos', () => A.mtModulos(ctx)], ['mt_may', '3 · Identificar el mayor aumento', () => A.mtMayor(ctx)]];
+    const lista = h('div', { class: 'opciones' }, ...defs.map(([id, t]) => h('button', { type: 'button', class: 'opcion', onclick: () => { sel = id; cerrar(); } }, h('span', { class: 'marca' }), h('span', null, `${t} ${e.hecha(id) ? '✔' : ''}`))));
+    let cerrar = () => { /* */ };
+    await this.conPanel(async () => { await new Promise<void>((res) => { const p = this.ui.panel('Panel eléctrico · Mantenimiento', h('div', null, h('p', null, 'La alimentación del circuito está desconectada. Completa los tres módulos del mecanismo.'), lista)); cerrar = () => { p.cerrar(); res(); }; p.el.parentElement?.querySelector('.btn.pri')?.addEventListener('click', () => res()); }); });
+    const d = defs.find((x) => x[0] === sel); if (!d) return;
+    const antes = new Set(['ch1', 'ch2', 'ch3'].filter((k) => e.flag(k)));
+    const ok = await this.conPanel(() => abrirAsistente(ctx, d[0], `Mantenimiento · ${d[1]}`, d[2]()), 'interact'); this.despuesActividad(ok, antes);
+  }
+
+  /* ---------------- Carrito y recorrido ---------------- */
+  private async menuCarrito(soloConsola = false): Promise<void> {
+    const e = this.estado, ctx = this.ctx; let accion = '';
+    const b = (id: string, t: string, dis = false) => h('button', { type: 'button', class: 'opcion', disabled: dis || null, onclick: () => { accion = id; cerrar(); } }, h('span', { class: 'marca' }), h('span', { html: t }));
+    const lista = h('div', { class: 'opciones' }, b('guiado', '<b>Recorrido guiado</b><br><small>Velocidad automática, pausa y repetición.</small>', soloConsola && false),
+      b('manual', `<b>Modo manual</b><br><small>${e.hecha('rec_guiado') ? 'Acelera y frena tú mismo.' : 'Se desbloquea tras el recorrido guiado.'}</small>`, !e.hecha('rec_guiado')),
+      e.hecha('rec_guiado') ? b('refl', `<b>Preguntas del recorrido</b> ${e.hecha('rec_refl') ? '✔' : ''}<br><small>Interpretación y límites de la interpolación.</small>`) : null);
+    let cerrar = () => { /* */ };
+    await this.conPanel(async () => { await new Promise<void>((res) => { const p = this.ui.panel(soloConsola ? 'Consola del circuito' : 'Carrito experimental', h('div', null, h('p', null, 'El riel se generó desde los siete registros: la altura es el nivel (escala constante) y la progresión es el tiempo. Los aros ámbar son registros originales; los tramos turquesa son estimaciones.'), lista)); cerrar = () => { p.cerrar(); res(); }; p.el.parentElement?.querySelector('.btn.pri')?.addEventListener('click', () => res()); }); });
+    if (accion === 'refl') { const antes = new Set(['ch1', 'ch2', 'ch3', 'ch4'].filter((k) => e.flag(k))); const ok = await this.conPanel(() => abrirAsistente(ctx, 'rec_refl', 'Recorrido · Interpretación', A.recReflexion(ctx))); this.despuesActividad(ok, antes); }
+    else if (accion === 'guiado' || accion === 'manual') this.iniciarRecorrido(accion);
+  }
+
+  private iniciarRecorrido(modo: ModoCarrito): void {
+    this.modo = 'recorrido'; this.ride.modo = modo; this.ride.fin = false; this.input.activo = false; this.input.limpiarPulsos(); this.ui.setPrompt(null);
+    this.control.reiniciar(modo); this.ride.ultimaGraf = -1;
+    this.carrito.grupo.visible = true; this.carrito.grupo.add(this.prota.grupo); this.prota.grupo.position.set(0, 0.22, -0.16); this.prota.grupo.rotation.set(0, 0, 0); this.prota.grupo.visible = true;
+    this.prota.reproducir('sit', 0.1); setTimeout(() => { if (this.modo === 'recorrido') this.prota.reproducir('drive', 0.3); }, 650);
+    this.ui.mostrarHud(false); this.ui.mostrarTactil(false); this.ui.mostrarRide(true); this.ui.els.rManual!.style.display = modo === 'manual' ? '' : 'none'; this.ui.els.rRep!.style.display = 'none';
+    this.ui.els.rPausa!.textContent = '⏸'; this.mundo.mostrar('atrio'); this.mundo.zonas.get('hangar')!.visible = true; this.mundo.zonas.get('nucleo')!.visible = true;
+    this.actualizarCarrito(0); this.camPos.copy(this.camera.position);
+    this.ui.toast(modo === 'guiado' ? 'Recorrido guiado: puedes pausar y cambiar de cámara (C) sin reiniciar.' : 'Modo manual: acelera (W/▲) y frena (S/■).', 4500);
+  }
+  private cambiarCamara(): void { this.ride.camara = this.ride.camara === 'primera' ? 'tercera' : 'primera'; this.audio.clic(); this.prota.grupo.visible = this.ride.camara === 'tercera'; this.ui.toast(this.ride.camara === 'primera' ? 'Cámara: primera persona' : 'Cámara: tercera persona', 1800); }
+  private actualizarCarrito(dt: number): void {
+    const m = this.riel.en(this.control.s); const c = this.carrito.grupo;
+    c.position.set(m.x, m.y, m.z); c.rotation.set(-Math.asin(Math.max(-1, Math.min(1, m.ty))), Math.atan2(m.tx, m.tz), 0, 'YXZ');
+    c.updateMatrixWorld(true); this.carrito.actualizar(dt, this.control.v, this.modo === 'recorrido');
+  }
+  private actualizarRecorrido(dt: number): void {
+    const inp = this.input; inp.actualizar();
+    if (inp.pulso('camara')) this.cambiarCamara(); if (inp.pulso('pausa')) { this.control.pausa = !this.control.pausa; }
+    if (inp.pulso('repetir') && this.ride.fin) this.iniciarRecorrido(this.ride.modo);
+    inp.consumirCamara();
+    const reduc = this.estado.p.ajustes.movReducido;
+    this.control.actualizar(dt, { acelerar: inp.acelerar, frenar: inp.frenar });
+    this.actualizarCarrito(dt); this.audio.rumble(this.control.pausa ? 0 : this.control.v);
+    const m = this.riel.en(this.control.s), c = this.carrito.grupo.position, T = new THREE.Vector3(m.tx, m.ty, m.tz);
+    if (this.ride.camara === 'primera') {
+      const ojo = new THREE.Vector3(); this.carrito.ojo.getWorldPosition(ojo);
+      if (!reduc) ojo.y += Math.sin(this.t * 14) * 0.006 * Math.min(1, this.control.v / 5);
+      this.camera.position.lerp(ojo, 1 - Math.exp(-25 * dt)); this.camLook.lerp(new THREE.Vector3(ojo.x + T.x * 10, ojo.y + T.y * 6, ojo.z + T.z * 10), 1 - Math.exp(-6 * dt)); this.camera.up.set(0, 1, 0); this.camera.lookAt(this.camLook);
+    } else {
+      const des = new THREE.Vector3(c.x - T.x * 5.8, c.y + 2.5 - T.y * 1.5, c.z - T.z * 5.8); const t = this.col.rayo(c.x, c.y + 1, c.z, des.x, des.y, des.z); if (t < 1) des.lerpVectors(new THREE.Vector3(c.x, c.y + 1, c.z), des, Math.max(0.2, t - 0.05));
+      this.camPos.lerp(des, 1 - Math.exp(-5 * dt)); this.camera.position.copy(this.camPos); this.camLook.lerp(new THREE.Vector3(c.x + T.x * 3, c.y + 0.9, c.z + T.z * 3), 1 - Math.exp(-8 * dt)); this.camera.lookAt(this.camLook);
+    }
+    this.prota.actualizar(dt); this.nodo.actualizar(dt, null, null);
+    // HUD
+    const nivel = this.riel.nivelEn(m.t), reg = Math.abs(m.t - Math.round(m.t)) < 0.04, dia = DATASET_DISENO.registros[Math.round(Math.min(6, Math.max(0, m.t)))]!.dia;
+    this.ui.els.rVel!.textContent = `${formatear(this.control.v)} m/s`;
+    this.ui.els.rEstado!.textContent = this.control.fin ? '■ Llegada' : this.control.pausa ? '⏸ Pausa' : this.ride.modo === 'guiado' ? '▶ Guiado' : '▶ Manual';
+    this.ui.els.rLect!.innerHTML = reg ? `<b class="tag reg">● REGISTRADO</b> ${dia}: ${formatear(DATASET_DISENO.registros[Math.round(m.t)]!.nivel)} m` : `<b class="tag est">◌ ESTIMADO</b> ≈ ${formatear(nivel)} m · entre ${DATASET_DISENO.registros[Math.floor(m.t)]!.dia.slice(0, 3)} y ${DATASET_DISENO.registros[Math.min(6, Math.floor(m.t) + 1)]!.dia.slice(0, 3)}`;
+    const g = Math.floor(m.t * 8); if (g !== this.ride.ultimaGraf) { this.ride.ultimaGraf = g; this.ui.els.rGraf!.innerHTML = svgGrafica({ ds: DATASET_DISENO, posicion: m.t, curva: true, compacta: true, w: 250, h: 130, yMin: 2, yMax: 4, titulo: 'Posición en la gráfica' }); }
+    this.ui.els.rPausa!.textContent = this.control.pausa ? '▶' : '⏸';
+    if (this.control.fin && !this.ride.fin) this.llegada();
+  }
+  private async llegada(): Promise<void> {
+    this.ride.fin = true; this.audio.rumble(0); this.audio.ok(); this.ui.els.rRep!.style.display = ''; this.ui.els.rManual!.style.display = 'none';
+    const e = this.estado; if (this.ride.modo === 'guiado') { e.act('rec_guiado'); e.evidencia('rec_guiado', 'recorrido', 'completado'); e.completar('rec_guiado'); } else { e.act('rec_manual'); e.completar('rec_manual'); }
+    this.ui.toast('Llegada a la plataforma. Puedes repetir el recorrido o salir del carrito.', 4000);
+    await new Promise((r) => setTimeout(r, 1800)); if (this.modo !== 'recorrido') return;
+    const antes = new Set(['ch1', 'ch2', 'ch3', 'ch4'].filter((k) => e.flag(k)));
+    if (this.ride.modo === 'guiado' && !e.hecha('rec_refl')) {
+      this.salirRecorrido(true, true); await this.doc('llegada'); this.interAct = null;
+      const ok = await this.conPanel(() => abrirAsistente(this.ctx, 'rec_refl', 'Recorrido · Interpretación', A.recReflexion(this.ctx)), 'examine'); this.despuesActividad(ok, antes);
+    }
+  }
+  /** Sale del carrito: a la plataforma de llegada si el recorrido terminó; si no, a la de salida. */
+  private salirRecorrido(silencioso = false, llegada = false): void {
+    if (this.modo !== 'recorrido') return;
+    this.audio.rumble(0); this.carrito.grupo.remove(this.prota.grupo); this.scene.add(this.prota.grupo); this.prota.reproducir('stand', 0.1);
+    const fin = llegada || this.ride.fin; const p = fin && this.control.fin ? this.plano.llegada : this.plano.salida;
+    this.ponerProta(p.x, p.y, p.z, fin ? Math.PI * 0.5 : Math.PI * 1.5); this.camYaw = this.yaw - Math.PI;
+    if (!fin) { this.carrito.grupo.position.set(0, -50, 0); }
+    this.control.pausa = true; this.carrito.grupo.visible = fin; this.camPos.copy(this.camera.position); this.camera.up.set(0, 1, 0);
+    if (!silencioso) this.entrarExploracion(); else { this.modo = 'panel'; this.ui.mostrarRide(false); this.ui.mostrarHud(true); }
+    this.zonaId = null; this.tZona = 0; this.actualizarZona();
+    if (!fin) { /* el carrito vuelve a su posición de salida */ this.control.reiniciar('guiado'); this.actualizarCarrito(0); this.carrito.grupo.visible = true; }
+    setTimeout(() => { this.prota.reproducir('idle', 0.3); }, 700);
+  }
+
+  /* ---------------- Final de la historia ---------------- */
+  private async finalHistoria(): Promise<void> {
+    const e = this.estado;
+    if (e.flag('historial') && e.flag('epilogo')) { await this.conPanel(() => A.modal(this.ctx, 'Historial recuperado', `<p><b>HISTORIAL RECUPERADO. RESPONSABLE IDENTIFICADO: USTED.</b></p><p>Las pistas reunidas: ${e.p.pistasVistas.length}/8. Puedes revisarlas en «Documentos y pistas».</p>`)); return; }
+    this.ui.setPrompt(null);
+    await this.escena('revelacion'); e.setFlag('historial');
+    await this.escena('epilogo'); e.setFlag('epilogo'); this.sincronizarMundo();
+    this.entrarExploracion(); this.ponerProta(0, 4.5, -15.2, Math.PI);
+    this.ui.fundido(0, 400);
+    await this.conPanel(() => A.modal(this.ctx, 'Fin · Sesión 08 sin clasificar', `<p>Reconstruiste la serie, verificaste el circuito y descubriste quién ordenó el cierre. <b>Los datos no cuentan necesariamente la historia que queremos ver: hay que aprender a interpretarlos.</b></p><p>Puedes abrir el informe para revisar tu desempeño y exportarlo para tu docente.</p>`, 'Seguir explorando', [h('button', { class: 'btn sec', type: 'button', onclick: () => this.ui.informe() }, '📊 Ver informe')]), null);
+  }
+
+  /* ---------------- Bucle ---------------- */
+  private last = performance.now();
+  private tick = (now: number): void => {
+    requestAnimationFrame(this.tick);
+    const dt = Math.min(0.05, (now - this.last) / 1000); this.last = now; this.t += dt;
+    try {
+      switch (this.modo) {
+        case 'menu': this.actualizarMenu(dt); break;
+        case 'cine': this.actualizarCine(dt); break;
+        case 'explorar': case 'panel': this.actualizarExploracion(dt); break;
+        case 'recorrido': this.actualizarRecorrido(dt); break;
+      }
+      const foco = this.modo === 'recorrido' ? this.carrito.grupo.position : this.modo === 'cine' || this.modo === 'menu' ? this.camera.position : new THREE.Vector3(this.pos.x, this.pos.y + 1, this.pos.z);
+      this.mundo.actualizar(dt, this.t, foco, this.modo === 'menu' || this.modo === 'cine' ? 'atrio' : this.zonaId);
+      if (this.modo === 'panel' || this.modo === 'explorar' || this.modo === 'recorrido') this.audio.actualizar(dt);
+      this.orientacion(); this.medirFps(dt);
+    } catch (e) { console.error(e); }
+    this.renderer.render(this.scene, this.camera);
+  };
+  private actualizarMenu(dt: number): void {
+    const a = this.t * 0.07; this.camera.position.set(Math.cos(a) * 11, 5.5 + Math.sin(this.t * 0.11) * 1.4, Math.sin(a) * 9 + 1); this.camera.lookAt(0, 6.5, 0);
+    this.nodo.actualizar(dt, null, null); this.audio.actualizar(dt);
+  }
+  private orientacion(): void {
+    const o = this.ui.els.orient!; const vertical = window.innerHeight > window.innerWidth;
+    const debe = this.tactil && vertical && (this.modo === 'explorar' || this.modo === 'recorrido' || this.modo === 'cine');
+    if (!debe) { o.hidden = true; if (!vertical) delete o.dataset.omitido; return; }
+    o.hidden = o.dataset.omitido === '1';
+  }
+  private medirFps(dt: number): void {
+    if (this.modo !== 'explorar' && this.modo !== 'recorrido') return;
+    this.fpsAcc += dt; this.fpsN++; this.fpsT += dt;
+    if (this.fpsT > 8) { const fps = this.fpsN / this.fpsAcc; if (fps < 20 && this.estado.p.ajustes.calidad !== 'baja' && !this.autoBajada) { this.autoBajada = true; this.estado.p.ajustes.calidad = 'baja'; this.aplicarAjustes(); this.ui.toast('Rendimiento bajo: se redujo la calidad gráfica automáticamente (Configuración para cambiarlo).', 6000); } this.fpsAcc = 0; this.fpsN = 0; this.fpsT = 0; }
+  }
+}

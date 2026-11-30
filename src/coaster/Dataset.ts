@@ -31,3 +31,24 @@ export const DATASET_DISENO: Dataset = Object.freeze({
     Object.freeze({ dia: 'Domingo', nivel: 2.7 }),
   ]),
 }) as Dataset;
+
+/* ---------- Series auxiliares (también SIMULADAS; la serie original NO se modifica) ---------- */
+const DIAS = ['Lunes', 'Martes', 'Miércoles', 'Jueves', 'Viernes', 'Sábado', 'Domingo'] as const;
+
+function serie(id: string, valores: readonly number[], aviso = 'Serie hipotética simulada para práctica; no son mediciones reales.'): Dataset {
+  return Object.freeze({
+    id,
+    unidad: 'm',
+    simulado: true,
+    aviso,
+    registros: Object.freeze(valores.map((nivel, i) => Object.freeze({ dia: DIAS[i] as string, nivel }))),
+  }) as Dataset;
+}
+
+/** Diagnóstico inicial (prólogo). Propiedades comparables a las de la serie original. */
+export const SERIE_DIAGNOSTICO: Dataset = serie('serie-diagnostico-v1', [1.6, 2.0, 2.2, 1.8, 2.6, 2.4, 2.0]);
+/** Verificación final (capítulo 6): otra serie con propiedades comparables, no una repetición literal. */
+export const SERIE_FINAL: Dataset = serie('serie-final-v1', [1.9, 2.5, 2.2, 3.0, 3.4, 2.9, 2.5]);
+/** Práctica de mantenimiento (incluye intervalos sin cambio). */
+export const SERIE_MANTENIMIENTO: Dataset = serie('serie-mantenimiento-v1', [3.0, 3.0, 2.8, 2.8, 3.1]);
+export const NOMBRES_DIAS: readonly string[] = DIAS;

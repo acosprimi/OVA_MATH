@@ -1,37 +1,86 @@
-/** Audio de prueba generado por código (sin archivos). Solo se activa tras un gesto del usuario. */
+/**
+ * Audio 100 % generado por código (sin archivos): ambiente (zumbido eléctrico, ventilación, lluvia), música ambiental
+ * discreta y efectos (interfaz, pasos, puertas, carrito). Solo se activa tras un gesto del usuario (política de Android).
+ */
 export class AudioFx {
   private ctx: AudioContext | null = null;
+  private master!: GainNode; private gAmb!: GainNode; private gMus!: GainNode; private gFx!: GainNode; private gLluvia!: GainNode; private gRiel!: GainNode;
+  private buffer: AudioBuffer | null = null;
   estado: 'sin-activar' | 'activo' | 'no-disponible' = 'sin-activar';
+  musica = true; efectos = true;
+  private tMus = 0;
 
-  /** Debe llamarse desde un manejador de toque/clic. Devuelve el estado real del AudioContext. */
   async activar(): Promise<string> {
     try {
       const Ctor = window.AudioContext ?? (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
       if (!Ctor) { this.estado = 'no-disponible'; return 'Este navegador no ofrece Web Audio.'; }
-      this.ctx ??= new Ctor();
+      if (!this.ctx) { this.ctx = new Ctor(); this.montar(); }
       if (this.ctx.state === 'suspended') await this.ctx.resume();
       this.estado = this.ctx.state === 'running' ? 'activo' : 'sin-activar';
-      if (this.estado === 'activo') this.pitido([523.25, 659.25, 783.99]);
-      return this.estado === 'activo' ? 'Sonido activo.' : `AudioContext en estado «${this.ctx.state}».`;
-    } catch (e) {
-      this.estado = 'no-disponible';
-      return `Audio no disponible: ${String(e).slice(0, 80)}`;
-    }
+      this.aplicar();
+      return this.estado === 'activo' ? 'Audio activo.' : 'El audio sigue en pausa; toca de nuevo.';
+    } catch (e) { this.estado = 'no-disponible'; return `Audio no disponible: ${String(e).slice(0, 60)}`; }
   }
 
-  pitido(notas: number[], dur = 0.14): void {
-    const c = this.ctx;
-    if (!c || c.state !== 'running') return;
-    notas.forEach((f, i) => {
-      const t = c.currentTime + i * dur;
-      const o = c.createOscillator();
-      const g = c.createGain();
-      o.type = 'triangle'; o.frequency.value = f;
-      g.gain.setValueAtTime(0.0001, t);
-      g.gain.exponentialRampToValueAtTime(0.18, t + 0.02);
-      g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
-      o.connect(g).connect(c.destination);
-      o.start(t); o.stop(t + dur + 0.02);
-    });
+  private ruido(): AudioBuffer {
+    const c = this.ctx!; const b = c.createBuffer(1, c.sampleRate * 2, c.sampleRate); const d = b.getChannelData(0);
+    for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1; return b;
+  }
+  private montar(): void {
+    const c = this.ctx!;
+    this.master = c.createGain(); this.master.gain.value = 0.8; this.master.connect(c.destination);
+    this.gAmb = c.createGain(); this.gMus = c.createGain(); this.gFx = c.createGain(); this.gLluvia = c.createGain(); this.gRiel = c.createGain();
+    this.gAmb.gain.value = 0.18; this.gMus.gain.value = 0.16; this.gFx.gain.value = 0.5; this.gLluvia.gain.value = 0.0; this.gRiel.gain.value = 0;
+    [this.gAmb, this.gMus, this.gFx, this.gLluvia, this.gRiel].forEach((g) => g.connect(this.master));
+    this.buffer = this.ruido();
+    // zumbido eléctrico (50/100 Hz) + resonancia industrial
+    for (const [f, g] of [[50, 0.5], [100.4, 0.25], [151, 0.08]] as const) { const o = c.createOscillator(); o.type = 'sine'; o.frequency.value = f; const gg = c.createGain(); gg.gain.value = g; o.connect(gg).connect(this.gAmb); o.start(); }
+    // ventilación: ruido filtrado con modulación lenta
+    const nv = c.createBufferSource(); nv.buffer = this.buffer; nv.loop = true; const bp = c.createBiquadFilter(); bp.type = 'bandpass'; bp.frequency.value = 380; bp.Q.value = 0.6; const gv = c.createGain(); gv.gain.value = 0.35;
+    const lfo = c.createOscillator(); lfo.frequency.value = 0.11; const lg = c.createGain(); lg.gain.value = 0.15; lfo.connect(lg).connect(gv.gain); lfo.start();
+    nv.connect(bp).connect(gv).connect(this.gAmb); nv.start();
+    // lluvia exterior
+    const nl = c.createBufferSource(); nl.buffer = this.buffer; nl.loop = true; const hp = c.createBiquadFilter(); hp.type = 'highpass'; hp.frequency.value = 1800; nl.connect(hp).connect(this.gLluvia); nl.start();
+    // rumor del carrito sobre el riel
+    const nr = c.createBufferSource(); nr.buffer = this.buffer; nr.loop = true; const lp = c.createBiquadFilter(); lp.type = 'lowpass'; lp.frequency.value = 260; nr.connect(lp).connect(this.gRiel); nr.start();
+  }
+  private aplicar(): void {
+    if (!this.ctx) return; const t = this.ctx.currentTime;
+    this.gMus.gain.setTargetAtTime(this.musica ? 0.16 : 0, t, 0.3);
+    this.gFx.gain.setTargetAtTime(this.efectos ? 0.5 : 0, t, 0.05);
+    this.gAmb.gain.setTargetAtTime(this.efectos ? 0.18 : 0.05, t, 0.3);
+  }
+  ajustes(musica: boolean, efectos: boolean): void { this.musica = musica; this.efectos = efectos; this.aplicar(); }
+  /** Zona actual: la lluvia se oye con fuerza en el exterior y amortiguada dentro. */
+  setZona(z: string | null): void { if (!this.ctx) return; const v = z === 'exterior' ? 0.12 : z === 'vestibulo' ? 0.05 : z === 'atrio' ? 0.025 : 0; this.gLluvia.gain.setTargetAtTime(this.efectos ? v : 0, this.ctx.currentTime, 0.4); }
+  rumble(vel: number): void { if (!this.ctx) return; this.gRiel.gain.setTargetAtTime(this.efectos ? Math.min(0.4, vel * 0.04) : 0, this.ctx.currentTime, 0.1); }
+
+  private tono(f0: number, f1: number, dur: number, tipo: OscillatorType = 'sine', vol = 0.3, ret = 0): void {
+    if (!this.ctx || this.estado !== 'activo') return; const c = this.ctx, t = c.currentTime + ret;
+    const o = c.createOscillator(), g = c.createGain(); o.type = tipo; o.frequency.setValueAtTime(f0, t); o.frequency.exponentialRampToValueAtTime(Math.max(20, f1), t + dur);
+    g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(vol, t + 0.01); g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
+    o.connect(g).connect(this.gFx); o.start(t); o.stop(t + dur + 0.05);
+  }
+  private golpe(dur: number, freq: number, vol: number): void {
+    if (!this.ctx || this.estado !== 'activo' || !this.buffer) return; const c = this.ctx, t = c.currentTime;
+    const s = c.createBufferSource(); s.buffer = this.buffer; const f = c.createBiquadFilter(); f.type = 'lowpass'; f.frequency.value = freq; const g = c.createGain();
+    g.gain.setValueAtTime(vol, t); g.gain.exponentialRampToValueAtTime(0.0001, t + dur); s.connect(f).connect(g).connect(this.gFx); s.start(t, Math.random()); s.stop(t + dur + 0.02);
+  }
+  clic(): void { this.tono(660, 880, 0.07, 'triangle', 0.18); }
+  ok(): void { this.tono(520, 660, 0.12, 'triangle', 0.25); this.tono(780, 990, 0.18, 'triangle', 0.25, 0.1); }
+  mal(): void { this.tono(220, 150, 0.28, 'sawtooth', 0.14); }
+  paso(): void { this.golpe(0.08, 700, 0.18); }
+  puerta(): void { this.tono(90, 50, 0.7, 'sawtooth', 0.12); this.golpe(0.5, 500, 0.2); }
+  notificar(): void { this.tono(440, 440, 0.1, 'sine', 0.2); this.tono(660, 660, 0.14, 'sine', 0.2, 0.12); }
+  salto(): void { this.tono(260, 520, 0.14, 'triangle', 0.15); }
+  /** Música ambiental discreta y generativa (acordes lentos). */
+  actualizar(dt: number): void {
+    if (!this.ctx || this.estado !== 'activo' || !this.musica) return;
+    this.tMus -= dt; if (this.tMus > 0) return; this.tMus = 7.5;
+    const c = this.ctx, t = c.currentTime; const base = [110, 98, 130.8, 123.5][Math.floor(Math.random() * 4)]!;
+    for (const [mult, v] of [[1, 0.5], [1.5, 0.3], [2.0, 0.22], [2.4, 0.12]] as const) {
+      const o = c.createOscillator(), g = c.createGain(); o.type = 'sine'; o.frequency.value = base * mult; g.gain.setValueAtTime(0.0001, t); g.gain.linearRampToValueAtTime(v, t + 3); g.gain.linearRampToValueAtTime(0.0001, t + 8);
+      o.connect(g).connect(this.gMus); o.start(t); o.stop(t + 8.2);
+    }
   }
 }

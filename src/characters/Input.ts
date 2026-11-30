@@ -1,96 +1,73 @@
 /**
- * Capa de entrada independiente (Doc. 4 §9): traduce teclado, ratón y táctil a acciones comunes.
- * Salida: eje de movimiento (x,y en [-1,1]), giro de cámara acumulado, saltar, correr.
+ * Capa de entrada independiente (Doc. 4 §9): teclado, ratón y táctil → acciones comunes.
+ * Ejes de movimiento, giro de cámara, saltar/correr, pulsos (interactuar, pausa, mapa, bitácora, cámara) y mandos del carrito.
  */
+export interface ElementosInput {
+  joystick: HTMLElement; zonaCamara: HTMLElement; canvas: HTMLElement;
+  btnSaltar: HTMLElement; btnCorrer: HTMLElement; btnInteractuar: HTMLElement; btnAcel: HTMLElement; btnFreno: HTMLElement;
+}
 export class Input {
-  moveX = 0;
-  moveY = 0; // +1 = adelante
-  yawDelta = 0;
-  pitchDelta = 0;
-  saltar = false;
-  correr = false;
+  moveX = 0; moveY = 0; yawDelta = 0; pitchDelta = 0; saltar = false; correr = false;
+  acelerar = false; frenar = false; activo = true;
   private teclas = new Set<string>();
-  private joyId: number | null = null;
-  private camId: number | null = null;
+  private pulsos = new Set<string>();
+  private joyId: number | null = null; private camId: number | null = null;
   private camLast = { x: 0, y: 0 };
-  private joyEl: HTMLElement;
-  private knob: HTMLElement;
+  private joyX = 0; private joyY = 0; private correrToggle = false;
+  private joyEl: HTMLElement; private knob: HTMLElement; private btnCorrer: HTMLElement;
+  private bAcel = false; private bFreno = false;
 
-  constructor(
-    joystick: HTMLElement,
-    zonaCamara: HTMLElement,
-    btnSaltar: HTMLElement,
-    btnCorrer: HTMLElement,
-    canvas: HTMLElement,
-  ) {
-    this.joyEl = joystick;
-    this.knob = joystick.firstElementChild as HTMLElement;
-
-    window.addEventListener('keydown', (e) => { this.teclas.add(e.code); if (e.code === 'Space') this.saltar = true; });
+  constructor(el: ElementosInput) {
+    this.joyEl = el.joystick; this.knob = el.joystick.firstElementChild as HTMLElement; this.btnCorrer = el.btnCorrer;
+    const mapa: Record<string, string> = { KeyE: 'interactuar', KeyF: 'interactuar', Enter: 'interactuar', Escape: 'pausa', KeyP: 'pausa', KeyM: 'mapa', KeyB: 'bitacora', KeyC: 'camara', KeyV: 'camara', KeyH: 'nodo', KeyR: 'repetir' };
+    window.addEventListener('keydown', (e) => {
+      if ((e.target as HTMLElement)?.tagName === 'INPUT' || (e.target as HTMLElement)?.tagName === 'TEXTAREA' || (e.target as HTMLElement)?.tagName === 'SELECT') return;
+      if (!e.repeat) { const p = mapa[e.code]; if (p) this.pulsos.add(p); if (e.code === 'Space') { this.saltar = true; this.pulsos.add('espacio'); } }
+      this.teclas.add(e.code); if (e.code === 'Space' || e.code.startsWith('Arrow')) e.preventDefault();
+    });
     window.addEventListener('keyup', (e) => this.teclas.delete(e.code));
     window.addEventListener('blur', () => this.teclas.clear());
 
-    // Joystick virtual (pointer events: táctil y ratón).
-    joystick.addEventListener('pointerdown', (e) => { this.joyId = e.pointerId; joystick.setPointerCapture(e.pointerId); this.joyMove(e); });
-    joystick.addEventListener('pointermove', (e) => { if (e.pointerId === this.joyId) this.joyMove(e); });
-    const joyFin = (e: PointerEvent) => { if (e.pointerId === this.joyId) { this.joyId = null; this.moveJoyX = 0; this.moveJoyY = 0; this.knob.style.transform = ''; } };
-    joystick.addEventListener('pointerup', joyFin);
-    joystick.addEventListener('pointercancel', joyFin);
+    const j = el.joystick;
+    j.addEventListener('pointerdown', (e) => { this.joyId = e.pointerId; j.setPointerCapture(e.pointerId); this.joyMove(e); });
+    j.addEventListener('pointermove', (e) => { if (e.pointerId === this.joyId) this.joyMove(e); });
+    const joyFin = (e: PointerEvent) => { if (e.pointerId === this.joyId) { this.joyId = null; this.joyX = 0; this.joyY = 0; this.knob.style.transform = ''; } };
+    j.addEventListener('pointerup', joyFin); j.addEventListener('pointercancel', joyFin);
 
-    // Cámara: arrastre en el área derecha (táctil) o en el lienzo (ratón).
-    const camDown = (e: PointerEvent) => { if (this.camId !== null) return; this.camId = e.pointerId; this.camLast = { x: e.clientX, y: e.clientY }; (e.target as HTMLElement).setPointerCapture(e.pointerId); };
-    const camMove = (e: PointerEvent) => {
-      if (e.pointerId !== this.camId) return;
-      this.yawDelta -= (e.clientX - this.camLast.x) * 0.006;
-      this.pitchDelta += (e.clientY - this.camLast.y) * 0.004;
-      this.camLast = { x: e.clientX, y: e.clientY };
-    };
+    const camDown = (e: PointerEvent) => { if (this.camId !== null) return; this.camId = e.pointerId; this.camLast = { x: e.clientX, y: e.clientY }; try { (e.target as HTMLElement).setPointerCapture(e.pointerId); } catch { /* sin captura */ } };
+    const camMove = (e: PointerEvent) => { if (e.pointerId !== this.camId) return; this.yawDelta -= (e.clientX - this.camLast.x) * 0.006; this.pitchDelta += (e.clientY - this.camLast.y) * 0.0042; this.camLast = { x: e.clientX, y: e.clientY }; };
     const camFin = (e: PointerEvent) => { if (e.pointerId === this.camId) this.camId = null; };
-    for (const el of [zonaCamara, canvas]) {
-      el.addEventListener('pointerdown', camDown);
-      el.addEventListener('pointermove', camMove);
-      el.addEventListener('pointerup', camFin);
-      el.addEventListener('pointercancel', camFin);
-    }
+    for (const n of [el.zonaCamara, el.canvas]) { n.addEventListener('pointerdown', camDown); n.addEventListener('pointermove', camMove); n.addEventListener('pointerup', camFin); n.addEventListener('pointercancel', camFin); }
 
-    btnSaltar.addEventListener('pointerdown', () => { this.saltar = true; });
-    btnCorrer.addEventListener('click', () => { this.correrToggle = !this.correrToggle; btnCorrer.classList.toggle('activo', this.correrToggle); });
+    el.btnSaltar.addEventListener('pointerdown', (e) => { e.preventDefault(); this.saltar = true; });
+    el.btnInteractuar.addEventListener('pointerdown', (e) => { e.preventDefault(); this.pulsos.add('interactuar'); });
+    el.btnCorrer.addEventListener('click', () => { this.correrToggle = !this.correrToggle; el.btnCorrer.classList.toggle('activo', this.correrToggle); el.btnCorrer.setAttribute('aria-pressed', String(this.correrToggle)); });
+    const mantener = (b: HTMLElement, set: (v: boolean) => void) => { b.addEventListener('pointerdown', (e) => { e.preventDefault(); set(true); b.setPointerCapture(e.pointerId); b.classList.add('activo'); }); const f = () => { set(false); b.classList.remove('activo'); }; b.addEventListener('pointerup', f); b.addEventListener('pointercancel', f); b.addEventListener('lostpointercapture', f); };
+    mantener(el.btnAcel, (v) => { this.bAcel = v; }); mantener(el.btnFreno, (v) => { this.bFreno = v; });
   }
-
-  private moveJoyX = 0;
-  private moveJoyY = 0;
-  private correrToggle = false;
 
   private joyMove(e: PointerEvent): void {
-    const r = this.joyEl.getBoundingClientRect();
-    const R = r.width / 2;
-    let dx = e.clientX - (r.left + R);
-    let dy = e.clientY - (r.top + R);
-    const d = Math.hypot(dx, dy);
+    const r = this.joyEl.getBoundingClientRect(), R = r.width / 2;
+    let dx = e.clientX - (r.left + R), dy = e.clientY - (r.top + R); const d = Math.hypot(dx, dy);
     if (d > R) { dx = (dx / d) * R; dy = (dy / d) * R; }
-    this.moveJoyX = dx / R;
-    this.moveJoyY = -dy / R;
-    this.knob.style.transform = `translate(${dx}px, ${dy}px)`;
+    this.joyX = dx / R; this.joyY = -dy / R; this.knob.style.transform = `translate(${dx}px, ${dy}px)`;
   }
 
-  /** Llamar una vez por fotograma; devuelve y consume los acumulados. */
+  /** Llamar una vez por fotograma. */
   actualizar(): void {
     const k = this.teclas;
     const kx = (k.has('KeyD') || k.has('ArrowRight') ? 1 : 0) - (k.has('KeyA') || k.has('ArrowLeft') ? 1 : 0);
     const ky = (k.has('KeyW') || k.has('ArrowUp') ? 1 : 0) - (k.has('KeyS') || k.has('ArrowDown') ? 1 : 0);
-    let x = kx + this.moveJoyX;
-    let y = ky + this.moveJoyY;
-    const m = Math.hypot(x, y);
-    if (m > 1) { x /= m; y /= m; }
-    this.moveX = x; this.moveY = y;
+    let x = kx + this.joyX, y = ky + this.joyY; const m = Math.hypot(x, y); if (m > 1) { x /= m; y /= m; }
+    this.moveX = this.activo ? x : 0; this.moveY = this.activo ? y : 0;
     this.correr = this.correrToggle || k.has('ShiftLeft') || k.has('ShiftRight');
+    this.acelerar = this.bAcel || k.has('KeyW') || k.has('ArrowUp') || k.has('Space');
+    this.frenar = this.bFreno || k.has('KeyS') || k.has('ArrowDown');
+    if (!this.activo) { this.saltar = false; }
   }
-
-  consumirCamara(): { yaw: number; pitch: number } {
-    const r = { yaw: this.yawDelta, pitch: this.pitchDelta };
-    this.yawDelta = 0; this.pitchDelta = 0;
-    return r;
-  }
-
-  consumirSalto(): boolean { const s = this.saltar; this.saltar = false; return s; }
+  pulso(n: string): boolean { const t = this.pulsos.has(n); this.pulsos.delete(n); return t; }
+  limpiarPulsos(): void { this.pulsos.clear(); this.saltar = false; this.yawDelta = 0; this.pitchDelta = 0; }
+  consumirCamara(): { yaw: number; pitch: number } { const r = { yaw: this.yawDelta, pitch: this.pitchDelta }; this.yawDelta = 0; this.pitchDelta = 0; return r; }
+  consumirSalto(): boolean { const s = this.saltar; this.saltar = false; return s && this.activo; }
+  reiniciarCorrer(): void { this.correrToggle = false; this.btnCorrer.classList.remove('activo'); }
 }
