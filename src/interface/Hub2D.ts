@@ -165,29 +165,68 @@ export class Hub2D {
     ];
   }
 
+  /* ---------------- Modo 2D rediseñado: plano ilustrado del complejo + instrumentos + actividades del capítulo ---------------- */
+  private zona2d = ''; private tfHub = 0;
+  private static ZONAS: Array<{ id: string; nombre: string; codigo: string; x: number; y: number; w: number; h: number; gr: string[]; sub?: boolean; narr: string }> = [
+    { id: 'atrio', nombre: 'Atrio central', codigo: 'A-00', x: 200, y: 116, w: 140, h: 118, gr: ['Prólogo', 'Laboratorio de profundización'], narr: 'El atrio conecta todas las áreas del CES-07. Sobre el vacío central cuelga el circuito experimental. Aquí comienza la investigación con un diagnóstico.' },
+    { id: 'archivo', nombre: 'Archivo subterráneo', codigo: 'AR-01', x: 24, y: 70, w: 150, h: 78, gr: ['Capítulo 1'], sub: true, narr: 'Archivadores y terminales guardan los siete registros. Las luces de la pared se encienden con cada registro recuperado.' },
+    { id: 'laboratorio', nombre: 'Laboratorio de calibración', codigo: 'LB-02', x: 196, y: 14, w: 148, h: 72, gr: ['Capítulo 2'], narr: 'La mesa de trazado reconstruye la gráfica. Un brazo robótico marca en el tablero los puntos que ubicas.' },
+    { id: 'camara', nombre: 'Cámara hidráulica', codigo: 'CH-03', x: 24, y: 160, w: 150, h: 70, gr: ['Capítulo 3'], sub: true, narr: 'Depósitos, válvulas y una gráfica que cambia con cada nivel: predice, modifica, observa y explica.' },
+    { id: 'mantenimiento', nombre: 'Mantenimiento', codigo: 'MT-04', x: 24, y: 244, w: 150, h: 62, gr: ['Capítulo 4'], sub: true, narr: 'Paneles, pistones y engranajes que despiertan a medida que completas los módulos.' },
+    { id: 'hangar', nombre: 'Hangar experimental', codigo: 'HG-05', x: 362, y: 116, w: 158, h: 118, gr: ['Capítulo 5'], narr: 'El carrito espera en la plataforma de salida. En 2D recorres la misma serie y la misma curva sobre la gráfica.' },
+    { id: 'nucleo', nombre: 'Núcleo de control', codigo: 'NC-07', x: 362, y: 14, w: 158, h: 72, gr: ['Capítulo 6'], narr: 'Holograma de los registros recuperados y consolas de validación. Aquí se guarda el historial restringido.' },
+  ];
+
+  private instrumento(id: string): HTMLElement {
+    const e = this.estado, p = e.p, lamp = (on: boolean) => `<i class="lamp ${on ? 'on' : ''}"></i>`;
+    const el = h('div', { class: 'h2d-inst' });
+    switch (id) {
+      case 'archivo': case 'atrio': el.innerHTML = `<div class="inst-luces" role="img" aria-label="${e.recuperados} de 7 registros recuperados">${p.registros.map(lamp).join('')}</div><small>Registros recuperados ${e.recuperados}/7</small>${id === 'archivo' ? '<div class="inst-escaner"><i></i></div>' : ''}`; break;
+      case 'laboratorio': { const v = (p.act.lab_mesa?.evidencias?.puntos as (number | null)[] | undefined) ?? new Array(7).fill(null); el.innerHTML = `<div class="graf-sim">${svgGrafica({ ds, valores: v, w: 360, h: 170, yMin: 2, yMax: 4, compacta: true, titulo: 'Tablero de calibración' })}</div><small>Los puntos que ubicas en la mesa aparecen aquí y en el tablero 3D.</small>`; break; }
+      case 'camara': {
+        const niv = [2, 2.5, 3, 2.5, 3.5]; const pintar = () => { el.querySelector('.inst-tanques')!.innerHTML = niv.map((n, i) => `<div class="tq"><div class="tq-v"><i style="height:${(n / 5) * 100}%"></i></div><small>${f(n)} m</small></div>${i < 4 ? '<span class="tubo"></span>' : ''}`).join(''); const pts = niv.map((n, i) => `${20 + i * 70},${100 - n * 18}`).join(' '); el.querySelector('.inst-linea')!.innerHTML = `<svg viewBox="0 0 300 110" width="100%"><polyline points="${pts}" fill="none" stroke="#E5A84B" stroke-width="3"/>${niv.map((n, i) => `<circle cx="${20 + i * 70}" cy="${100 - n * 18}" r="4.5" fill="#F0F0E8"/>`).join('')}</svg>`; };
+        el.append(h('div', { class: 'inst-tanques' }), h('div', { class: 'inst-linea' }), h('div', { class: 'inst-reg' }, ...niv.map((n, i) => { const r = h('input', { type: 'range', min: 0, max: 5, step: 0.5, value: n, class: 'rango', 'aria-label': `Depósito ${i + 1} (nivel)` }) as HTMLInputElement; r.addEventListener('input', () => { niv[i] = Number(r.value); pintar(); }); return h('label', null, h('small', null, `D${i + 1}`), r); })), h('small', null, 'Banco hidráulico libre: no puntúa. Los experimentos del capítulo usan series hipotéticas.')); pintar(); break;
+      }
+      case 'mantenimiento': { const n = ['mt_clas', 'mt_mod', 'mt_may'].filter((x) => e.hecha(x)).length, ang = -60 + (n / 3) * 120; el.innerHTML = `<svg viewBox="0 0 120 70" width="170"><path d="M10 62a50 50 0 0 1 100 0" fill="none" stroke="#B9C6C1" stroke-width="3"/><line x1="60" y1="62" x2="60" y2="22" stroke="#d04a3c" stroke-width="3" stroke-linecap="round" transform="rotate(${ang} 60 62)"/><circle cx="60" cy="62" r="5" fill="#E5A84B"/></svg><div class="inst-luces">${[0, 1, 2, 3, 4, 5].map((i) => lamp(i < n * 2)).join('')}</div><small>Módulos completados ${n}/3</small>`; break; }
+      case 'hangar': {
+        const out = h('div', { class: 'graf-sim' }), lec = h('small'); const pintar = (t: number) => { out.innerHTML = svgGrafica({ ds, posicion: t, curva: true, w: 360, h: 170, yMin: 2, yMax: 4, compacta: true, titulo: 'Posición en el circuito' }); lec.textContent = `Posición ${formatear(t, 1)}: ${Math.abs(t - Math.round(t)) < 0.04 ? 'registro medido' : `estimación ≈ ${f(riel.nivelEn(t))} m`}`; };
+        const r = h('input', { type: 'range', min: 0, max: 6, step: 0.05, value: 0, class: 'rango-t', 'aria-label': 'Posición del carrito en el circuito' }) as HTMLInputElement; r.addEventListener('input', () => pintar(Number(r.value))); el.append(out, r, lec); pintar(0); break;
+      }
+      case 'nucleo': el.innerHTML = `<svg viewBox="0 0 300 120" width="100%" role="img" aria-label="Holograma de registros">${R.map((r, i) => `<rect x="${24 + i * 38}" y="${108 - (r.nivel - 1.5) * 38}" width="22" height="${(r.nivel - 1.5) * 38}" rx="3" fill="${p.registros[i] ? '#2ab7bd' : '#24363c'}" fill-opacity="${p.registros[i] ? 0.8 : 0.5}" stroke="${p.registros[i] ? '#E5A84B' : '#3b4a50'}"/>`).join('')}</svg><small>Cada barra se ilumina al recuperar su registro.</small>`; break;
+    }
+    return el;
+  }
+
   pintar(): void {
-    const e = this.estado, a = this.ui.a;
-    const tot = this.tarjetas().flatMap((g) => g.items).filter((i) => !i.opcional), hechas = tot.filter((i) => i.hecho).length;
-    const sig = tot.find((i) => !i.hecho && i.libre);
+    const e = this.estado, a = this.ui.a, grupos = this.tarjetas();
+    const tot = grupos.flatMap((g) => g.items).filter((i) => !i.opcional), hechas = tot.filter((i) => i.hecho).length, sig = tot.find((i) => !i.hecho && i.libre);
+    const info = (z: (typeof Hub2D.ZONAS)[number]) => { const gs = grupos.filter((g) => z.gr.some((q) => g.grupo.startsWith(q))), its = gs.flatMap((g) => g.items), req = its.filter((i) => !i.opcional); return { gs, its, hecho: req.length > 0 && req.every((i) => i.hecho), libre: req.some((i) => i.libre), sig: req.find((i) => !i.hecho && i.libre) }; };
+    if (!this.zona2d) this.zona2d = Hub2D.ZONAS.find((z) => info(z).sig?.id === sig?.id)?.id ?? 'atrio';
     const btn = (t: string, fn: () => void, cls = 'btn sec') => h('button', { type: 'button', class: cls, onclick: () => { a.clic(); fn(); } }, t);
     const cab = h('header', { class: 'h2d-cab' },
-      h('div', null, h('small', null, 'CES-07 · MODO 2D'), h('h1', null, 'Sinú Quest'), h('p', null, `Registros recuperados ${e.recuperados}/7 · Actividades ${hechas}/${tot.length}`)),
-      h('div', { class: 'h2d-acc' }, btn('📖 Bitácora', () => this.ctx.abrirBitacora()), btn('📄 Documentos', () => this.ui.documentos()), btn('📊 Informe', () => this.ui.informe()), btn('⚙ Ajustes', () => this.ui.config()), btn('💾 Datos', () => this.ui.datos()),
-        this.op.volver ? btn('🏠 Menú', () => this.cerrar(), 'btn pri') : null));
+      h('div', null, h('small', null, 'CES-07 · SISTEMA DE INVESTIGACIÓN · MODO 2D'), h('h1', null, 'Sinú Quest'), h('p', null, `Registros ${e.recuperados}/7 · Actividades ${hechas}/${tot.length}`), h('div', { class: 'h2d-barra', 'aria-hidden': 'true' }, h('i', { style: `width:${(hechas / Math.max(1, tot.length)) * 100}%` }))),
+      h('div', { class: 'h2d-acc' }, btn('📚 Centro de conocimiento', () => this.ui.contenidos(), 'btn pri'), btn('📖 Bitácora', () => this.ctx.abrirBitacora()), btn('📄 Documentos', () => this.ui.documentos()), btn('📊 Informe', () => this.ui.informe()), btn('⚙ Ajustes', () => this.ui.config()), btn('💾 Datos', () => this.ui.datos()),
+        this.ui.pantallaCompletaDisponible ? btn('⛶', () => this.ui.pantallaCompleta()) : null, this.op.volver ? btn('🏠 Menú', () => this.cerrar()) : null));
     const cuerpo = h('div', { class: 'h2d-cuerpo' });
     if (this.op.aviso) cuerpo.append(h('div', { class: 'h2d-aviso' }, '⚠ ', this.op.aviso));
-    cuerpo.append(h('p', { class: 'h2d-intro' }, 'Esta es la versión 2D de la investigación: las mismas actividades, la misma bitácora y el mismo progreso que en el mundo 3D. ', h('b', null, 'Todos los datos son simulados con fines educativos.'), sig ? ` Siguiente: ${sig.titulo}.` : ' Has completado todas las actividades esenciales.'));
-    for (const g of this.tarjetas()) {
-      const sec = h('section', { class: 'h2d-grupo' }, h('h2', null, g.grupo));
-      const lista = h('div', { class: 'h2d-lista' });
-      for (const it of g.items) {
-        const est = it.hecho ? 'hecho' : it.libre ? 'libre' : 'bloq';
-        lista.append(h('button', { type: 'button', class: `h2d-card ${est} ${sig?.id === it.id ? 'sig' : ''}`, disabled: it.libre ? null : true, onclick: () => { a.clic(); void it.run(); } },
-          h('span', { class: 'h2d-est' }, it.hecho ? '✔' : it.libre ? '▶' : '🔒'),
-          h('span', { class: 'h2d-txt' }, h('b', null, it.titulo, it.opcional ? ' (opcional)' : ''), h('small', null, it.libre ? it.desc : `Bloqueado · ${it.motivo}`))));
-      }
-      sec.append(lista); cuerpo.append(sec);
-    }
+    // plano ilustrado
+    const zs = Hub2D.ZONAS.map((z) => ({ z, i: info(z) }));
+    const svg = `<svg viewBox="0 0 544 320" class="h2d-plano" role="group" aria-label="Plano ilustrado del CES-07"><defs><pattern id="rej" width="16" height="16" patternUnits="userSpaceOnUse"><path d="M16 0H0V16" fill="none" stroke="#2ab7bd" stroke-opacity=".12"/></pattern></defs><rect width="544" height="320" rx="14" fill="#0b1f26"/><rect width="544" height="320" rx="14" fill="url(#rej)"/>
+      <g stroke="#2ab7bd" stroke-opacity=".5" stroke-width="3" fill="none"><path d="M174 109H200M174 195H200M344 175H362M270 86V116M344 50H362M99 148V160M99 230V244M174 275H440V234" stroke-dasharray="4 4"/></g>
+      <ellipse cx="270" cy="175" rx="58" ry="40" fill="none" stroke="#E5A84B" stroke-width="2" stroke-dasharray="7 6" class="h2d-riel"/>
+      ${zs.map(({ z, i }) => { const cls = i.hecho ? 'hecho' : i.libre ? (i.sig?.id === sig?.id ? 'sig' : 'libre') : 'bloq'; return `<g class="zona ${cls} ${this.zona2d === z.id ? 'sel' : ''}" data-z="${z.id}" tabindex="0" role="button" aria-label="${z.nombre}: ${i.hecho ? 'completada' : i.libre ? 'disponible' : 'bloqueada'}"><rect x="${z.x}" y="${z.y}" width="${z.w}" height="${z.h}" rx="10" ${z.sub ? 'stroke-dasharray="6 4"' : ''}/><text x="${z.x + z.w / 2}" y="${z.y + z.h / 2 - 4}" text-anchor="middle" class="zc">${z.codigo}</text><text x="${z.x + z.w / 2}" y="${z.y + z.h / 2 + 14}" text-anchor="middle" class="zn">${z.nombre}</text><text x="${z.x + z.w - 14}" y="${z.y + 20}" text-anchor="middle" class="zi">${i.hecho ? '✔' : i.libre ? '▶' : '🔒'}</text></g>`; }).join('')}
+      <text x="12" y="312" font-size="10" fill="#B9C6C1" opacity=".7">Líneas punteadas: niveles inferiores · Anillo ámbar: circuito experimental</text></svg>`;
+    const plano = h('div', { class: 'h2d-mapa', html: svg });
+    plano.querySelectorAll<SVGGElement>('.zona').forEach((g) => { const ir = () => { a.clic(); this.zona2d = g.dataset.z!; this.pintar(); }; g.addEventListener('click', ir); g.addEventListener('keydown', (ev) => { if ((ev as KeyboardEvent).key === 'Enter' || (ev as KeyboardEvent).key === ' ') { ev.preventDefault(); ir(); } }); });
+    // detalle de la zona elegida
+    const z = Hub2D.ZONAS.find((q) => q.id === this.zona2d)!, zi = info(z);
+    const det = h('section', { class: 'h2d-det' }, h('small', null, `${z.codigo} · ${z.sub ? 'NIVEL −1' : 'NIVEL 0'}`), h('h2', null, z.nombre), h('p', { class: 'h2d-narr' }, z.narr), this.instrumento(z.id));
+    if (!zi.libre && !zi.hecho) det.append(h('p', { class: 'h2d-aviso' }, '🔒 Esta área sigue bloqueada: ', zi.its[0]?.motivo ?? 'completa el capítulo anterior.'));
+    for (const g of zi.gs) { const lista = h('div', { class: 'h2d-lista' }); for (const it of g.items) {
+      const est = it.hecho ? 'hecho' : it.libre ? 'libre' : 'bloq';
+      lista.append(h('button', { type: 'button', class: `h2d-card ${est} ${sig?.id === it.id ? 'sig' : ''}`, disabled: it.libre ? null : true, onclick: () => { a.clic(); void it.run(); } }, h('span', { class: 'h2d-est' }, it.hecho ? '✔' : it.libre ? '▶' : '🔒'), h('span', { class: 'h2d-txt' }, h('b', null, it.titulo, it.opcional ? ' (opcional)' : ''), h('small', null, it.libre ? it.desc : `Bloqueado · ${it.motivo}`)))); }
+      det.append(h('h3', null, g.grupo), lista); }
+    cuerpo.append(h('p', { class: 'h2d-intro' }, 'Versión 2D de la investigación: las mismas actividades, la misma bitácora y el mismo progreso que en el mundo 3D, sin cargar WebGL. ', h('b', null, 'Todos los datos son simulados con fines educativos.'), sig ? ` Siguiente: ${sig.titulo}.` : ' Has completado todas las actividades esenciales.'), h('div', { class: 'h2d-dos' }, plano, det));
     this.el.replaceChildren(cab, cuerpo);
   }
 }

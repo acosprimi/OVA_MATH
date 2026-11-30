@@ -47,3 +47,7 @@ npm run verify:browser # Chromium con Playwright (requiere `npx playwright insta
 Una sola serie (`DATASET_DISENO`). El riel usa `altura = 4,5 + (nivel − 2,7)·4` (lineal y constante), tiempo equiespaciado en planta y PCHIP entre registros. Las pruebas `tests/track.test.ts` comprueban: los 7 puntos exactos, máximo/mínimo, orden, diferencias relativas, ausencia de sobreoscilación, continuidad y que la ruta no atraviesa estructuras.
 
 Informe de funcionalidades, pruebas y limitaciones: [`INFORME_FASE_2_11.md`](INFORME_FASE_2_11.md). Punto de continuación: [`PROGRESO_DESARROLLO.md`](PROGRESO_DESARROLLO.md).
+
+
+## Novedades (narrativa, voces, pruebas y contenidos)
+Narrador cinematográfico y asistente de voz independientes (voces locales; subtítulos siempre), cinemáticas saltables, línea guía que respeta puertas y paredes, modo de pruebas con progreso independiente (Configuración → avanzada), perfiles gráficos Bajo/Medio/Alto, escenarios con maquinaria viva, teclados propios para móvil, Centro de conocimiento (vídeos, lecturas y actividades externas bajo demanda) y modo 2D con plano ilustrado. Detalle y límites verificados en `PROGRESO_DESARROLLO.md`.

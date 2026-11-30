@@ -35,10 +35,14 @@ test('el modo 2D permite completar el diagnóstico y todos los capítulos en ord
   const { Estado, SaveStore, plano, UI, Hub2D, A, crearPaginas } = await mod();
   const est = new Estado(new SaveStore(mem())); const ui = new UI(est, plano(), acc);
   const ctx = { estado: est, abrirBitacora() {}, sonido() {}, capas: ui.capas }; const hub = new Hub2D(est, ui, ctx); hub.abrir({});
-  const cards = () => [...document.querySelectorAll('#hub2d .h2d-card')] as HTMLButtonElement[];
-  assert.ok(cards().length >= 18, `tarjetas: ${cards().length}`);
-  assert.ok(cards().filter((c) => !c.disabled).length >= 1 && cards().find((c) => /Diagnóstico/.test(c.textContent!))!.disabled === false);
-  assert.ok(cards().find((c) => /Verificación final/.test(c.textContent!))!.disabled, 'la verificación final está bloqueada al inicio');
+  // El modo 2D muestra un plano ilustrado: las actividades de cada capítulo aparecen al elegir su habitación
+  const cards = () => { const out: Array<{ txt: string; disabled: boolean }> = []; const zonas = [...document.querySelectorAll('#hub2d .zona')] as unknown as HTMLElement[]; assert.ok(zonas.length === 7, `zonas: ${zonas.length}`);
+    for (let i = 0; i < zonas.length; i++) { (([...document.querySelectorAll('#hub2d .zona')] as unknown as HTMLElement[])[i]!).dispatchEvent(new dom.window.Event('click')); for (const c of document.querySelectorAll('#hub2d .h2d-card') as unknown as HTMLButtonElement[]) out.push({ txt: c.textContent!, disabled: c.disabled }); } return out; };
+  const todas = cards();
+  assert.ok(todas.length >= 18, `tarjetas: ${todas.length}`);
+  assert.ok(todas.filter((c) => !c.disabled).length >= 1 && todas.find((c) => /Diagnóstico/.test(c.txt))!.disabled === false);
+  assert.ok(todas.find((c) => /Verificación final/.test(c.txt))!.disabled, 'la verificación final está bloqueada al inicio');
+  assert.ok(document.querySelector('#hub2d svg.h2d-plano'), 'plano ilustrado del complejo');
   // Las actividades se construyen y verifican sin excepciones
   const hk = { registro() {}, tanques() {} };
   for (const g of [() => A.arOrganizar(ctx, hk), () => A.arComparar(ctx), () => A.arEstimacion(ctx), () => A.labMesa(ctx), () => A.hidExperimento(ctx, hk, 0), () => A.mtClasificar(ctx), () => A.mtModulos(ctx), () => A.mtMayor(ctx), () => A.recReflexion(ctx), () => A.nucValidacion(ctx), () => A.evaluacion(ctx, 'diag').pasos, () => A.evaluacion(ctx, 'final').pasos])

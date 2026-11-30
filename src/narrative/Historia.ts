@@ -111,40 +111,9 @@ export const PISTAS_TEXTO: Record<string, string> = {
   nodo: 'NODO-7 recibió su último comando de este mismo perfil.',
 };
 
-/* ---------------- Escenas cinematográficas ---------------- */
-export type V3 = [number, number, number];
-export interface Plano3 { dur: number; from: V3; to: V3; look: V3; look2?: V3; texto?: string; quien?: string; titulo?: string; accion?: string; negro?: [number, number] }
-export const ESCENAS: Record<string, Plano3[]> = {
-  intro: [
-    { dur: 5, from: [0, 3.2, 48], to: [0, 3.4, 44.5], look: [0, 4, 24], texto: 'SEÑAL RECIBIDA\nCES-07 · CENTRO EXPERIMENTAL SINÚ\nESTADO DEL ARCHIVO: SUSPENDIDO', quien: 'Sistema', negro: [1, 0] },
-    { dur: 5.5, from: [-9, 5, 50], to: [6, 3.2, 41], look: [0, 3, 24], texto: 'Años después, una señal llega a un dispositivo de identificación que todavía pertenece a uno de sus antiguos investigadores.', quien: 'Narración' },
-    { dur: 5.5, from: [3.4, 1.9, 45], to: [1.6, 1.8, 36], look: [0, 1.3, 33], look2: [0, 1.6, 27], texto: 'Credencial de investigación: dañada.\nAcceso: reconocido.', quien: 'Portón CES-07', accion: 'prota_camina' },
-    { dur: 5, from: [0, 1.8, 27.5], to: [0, 2.6, 16], look: [0, 3, 10], look2: [0, 6, -5], texto: 'Portón desbloqueado. Bienvenido, investigador.', quien: 'Portón CES-07', accion: 'abrir_porton' },
-  ],
-  nodo: [
-    { dur: 5, from: [0, 2.6, 9.5], to: [1.5, 2.2, 5.8], look: [3, 1.4, 1.4], texto: 'Identificación detectada. Perfil: INVESTIGADOR.', quien: 'NODO-7', accion: 'nodo_activa' },
-    { dur: 6, from: [-2, 2.4, 3], to: [1.2, 3.2, 2], look: [0, 5.5, -5], look2: [0, 7.2, -5], texto: 'Historial incompleto. Siete registros ausentes. No puedo recuperarlos sin usted.', quien: 'NODO-7' },
-    { dur: 5.5, from: [0, 1.8, -0.5], to: [-2.5, 3.6, 1], look: [6, 7, 2], look2: [-8, 7, 4], texto: 'El circuito sigue suspendido en el aire. Inicie el diagnóstico en la consola central.', quien: 'NODO-7' },
-  ],
-  hangar: [
-    { dur: 5, from: [20, 3.5, 7.5], to: [30, 6, 3], look: [30, 3, -2], look2: [38, 3.5, 0], texto: 'Alimentación restablecida. Modo de diagnóstico activo.', quien: 'Sistema', accion: 'luces_hangar' },
-    { dur: 4.5, from: [34, 6, 6], to: [38, 4.5, 4], look: [40.5, 3.6, 0], texto: 'Circuito experimental disponible. Acceda a la plataforma de salida.', quien: 'NODO-7' },
-  ],
-  revelacion: [
-    { dur: 4.5, from: [0, 6.6, -14], to: [0, 6.3, -17], look: [0, 6, -20], texto: 'Historial de cierre desbloqueado. Reproduciendo grabación.', quien: 'NODO-7', accion: 'historial_abre' },
-    { dur: 7, from: [2.2, 6.2, -17.5], to: [-1.5, 6.4, -18], look: [0, 6.1, -20], texto: '«Si este registro ha sido recuperado, significa que alguien logró reconstruir la serie original y verificar el circuito.»', quien: 'Grabación · su propia voz' },
-    { dur: 8, from: [-1.5, 6.4, -18], to: [1.2, 6.9, -17], look: [0, 7, -26.7], texto: '«La representación anterior alteraba la percepción de los datos: la escala vertical cambiaba entre segmentos y el suavizado del recorrido no conservaba correctamente algunos valores.»', quien: 'Grabación · su propia voz' },
-    { dur: 5.5, from: [0, 6.6, -16.5], to: [0, 6.3, -18.6], look: [0, 6.1, -21.2], texto: 'ORDEN DE SUSPENSIÓN · CES-07\nAutoriza: investigador responsable de validación\nCredencial: ID-0417', quien: 'Registro oficial', accion: 'mostrar_orden' },
-    { dur: 8, from: [0, 6.3, -18.6], to: [0.6, 6.2, -19.2], look: [0, 6.1, -21.2], texto: '«No podía permitir que el sistema siguiera funcionando mientras existieran diferencias entre los registros y su representación. Decidí detenerlo y conservar los datos originales para una auditoría posterior.»', quien: 'Grabación · su propia voz' },
-    { dur: 4, from: [0, 6.2, -14.5], to: [0, 6.3, -15.5], look: [0, 5.6, -20], texto: 'Usted ordenó el cierre.', quien: 'Usted' },
-    { dur: 5.5, from: [0, 6.3, -15.5], to: [0, 6.8, -16.5], look: [0, 6.2, -20.5], texto: 'HISTORIAL RECUPERADO.\nRESPONSABLE IDENTIFICADO: USTED.', quien: 'NODO-7', accion: 'responsable' },
-  ],
-  epilogo: [
-    { dur: 5.5, from: [0, 6.4, -15], to: [0, 6.6, -17], look: [0, 6.5, -23], texto: 'Modo seguro activado. Restableciendo sistemas del complejo.', quien: 'NODO-7', accion: 'luces_progresivas' },
-    { dur: 8, from: [0, 6.6, -17], to: [-0.5, 7.2, -14], look: [0, 7, -26.7], texto: '«Los datos no cuentan necesariamente la historia que queremos ver. Debemos aprender a interpretarlos correctamente.»', quien: 'Su registro personal' },
-    { dur: 6.5, from: [-2, 6.9, -14], to: [-1, 7.6, -12.3], look: [7.7, 7, -19], texto: 'SESIÓN 08\nESTADO: SIN CLASIFICAR', quien: 'Archivo no incluido en los registros recuperados', accion: 'sesion08' },
-  ],
-};
+/* Escenas cinematográficas: ver narrative/Escenas.ts */
+export { ESCENAS, NOMBRES_ESCENA } from './Escenas';
+export type { Plano3, V3, VozEscena } from './Escenas';
 
 /* ---------------- Objetivos ---------------- */
 export interface Objetivo { clave: string; texto: string; zona: string; objetivoId: string }

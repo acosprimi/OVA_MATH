@@ -23,13 +23,31 @@ import { svgGrafica } from './interface/Graficas';
 import { h } from './interface/Dom';
 import { abrirAsistente, type CtxAsistente } from './interface/Asistente';
 import * as A from './interface/Actividades';
+import { Voces, estimarMs } from './engine/Voces';
+import { PERFILES, resolverGrafico, grafico } from './engine/Perfiles';
+import { Bus } from './core/Bus';
+import { Maquinaria } from './world/Maquinaria';
+import { AsistenteVoz, type CtxVoz } from './interface/AsistenteVoz';
+import { PRUEBAS, prepararPrueba, saltarActividad, completarCapitulo } from './engine/Pruebas';
+import type { AccPruebas } from './interface/PanelPruebas';
+import type { Controles } from './interface/Controles';
+import { NOMBRES_ESCENA } from './narrative/Escenas';
 import { AYUDA_NODO, ESCENAS, PUERTAS, PUERTA_DE, objetivoActual, type Plano3 } from './narrative/Historia';
 
 type Modo = 'carga' | 'menu' | 'cine' | 'explorar' | 'panel' | 'recorrido';
 const v3 = (a: [number, number, number]) => new THREE.Vector3(a[0], a[1], a[2]);
 const ss = (t: number) => t * t * (3 - 2 * t);
 
-export interface Shell { estado: Estado; ui: UI; audio: AudioFx; plano: Plano; hub: Hub2D; delegar: (a: AccionesUI) => void }
+/** Narración breve al descubrir documentos importantes (sin adelantar el giro final). */
+const NARRA_DOC: Record<string, string> = {
+  vest_credencial: 'Su credencial, dañada pero reconocida. El portón no le trató como a un visitante.',
+  ar_doc1: 'Un memorando de cierre, sellado con una advertencia: no reactivar el circuito sin comprobar la escala. Alguien sabía que algo estaba mal.',
+  lb_doc2: 'La voz de la doctora Salcedo. Alguien intentó advertirlos; alguien más decidió detenerlo todo.',
+  mt_doc: 'Un corte manual de energía, firmado con una credencial de nivel tres. Un número que ya ha visto antes.',
+  hg_nota: 'Una nota manuscrita. La letra le resulta familiar… demasiado familiar.',
+  llegada: 'El registro de cierre. La credencial coincide con la de quien lo lee. Solo falta una pieza: el historial del núcleo.',
+};
+export interface Shell { estado: Estado; ui: UI; audio: AudioFx; plano: Plano; hub: Hub2D; voces: Voces; controles?: Controles; delegar: (a: AccionesUI) => void }
 
 export class Juego {
   readonly renderer: THREE.WebGLRenderer; readonly scene = new THREE.Scene(); readonly camera = new THREE.PerspectiveCamera(62, 1, 0.1, 420);
@@ -40,7 +58,7 @@ export class Juego {
   private modo: Modo = 'carga';
   private pos = { x: 0, y: 0, z: 50 }; private yaw = Math.PI; private camYaw = 0; private camPitch = 0.28; private vy = 0; private suelo = true; private tAire = 0; private aterrizando = 0;
   private t = 0; private zonaId: string | null = null; private tZona = 0; private tPos = 0; private tBal = 0; private tPaso = 0;
-  private cine: { shots: Plano3[]; i: number; t: number; nombre: string; resolve: () => void } | null = null;
+  private cine: { shots: Plano3[]; i: number; t: number; dur: number; hablando: boolean; tok: number; nombre: string; resolve: () => void } | null = null;
   private cineMove: { x0: number; z0: number; x1: number; z1: number; dur: number; t: number } | null = null;
   private energiaTween: { dur: number; t: number } | null = null;
   private puertaAbierta = new Set<string>();
@@ -51,17 +69,21 @@ export class Juego {
   private interAct: Interactivo | null = null;
   private rielMesh!: RielMesh;
   private hub: Hub2D; private nav!: Navegador; private guia!: LineaGuia;
+  readonly voces: Voces; private shellCtrl?: Controles; private maq!: Maquinaria; private av!: AsistenteVoz;
+  private desbloqueoTotal = false; private cineTok = 0; private camAlta = false; private dbg = false; private dbgT = 0; private presetActual = 'atrio';
+  private enfoque: { x: number; y: number; z: number; t: number } | null = null; private fovBase = 62;
   /** Mientras es true no se actualiza ni se dibuja el 3D (bitácora, modo 2D, pestaña oculta, contexto perdido). */
   private pausa3D = false; private oculta = false; private perdido = false; private hubAbierto = false;
   private vel = { x: 0, z: 0 }; private coyote = 0; private bufSalto = 0; private seguro = { x: 0, y: 0, z: 22 }; private tSeguro = 0; private tAtasco = 0; private fp = false; private suaveCam = 0;
 
   constructor(readonly canvas: HTMLCanvasElement, shell: Shell) {
-    this.estado = shell.estado; this.ui = shell.ui; this.audio = shell.audio; this.plano = shell.plano; this.hub = shell.hub;
+    this.estado = shell.estado; this.ui = shell.ui; this.audio = shell.audio; this.plano = shell.plano; this.hub = shell.hub; this.voces = shell.voces; this.shellCtrl = shell.controles;
     this.tactil = window.matchMedia?.('(pointer: coarse)').matches || navigator.maxTouchPoints > 0; document.body.classList.toggle('tactil', this.tactil);
     // Primera vez en un celular: modo gráfico optimizado por defecto (se puede subir en Configuración)
-    if (this.tactil && !this.estado.p.iniciado && !this.estado.store.load()) this.estado.p.ajustes.calidad = 'baja';
+    if (this.tactil && !this.estado.p.iniciado && !this.estado.store.load()) { this.estado.p.ajustes.calidad = 'baja'; this.estado.p.ajustes.grafico = grafico('baja'); }
     this.renderer = new THREE.WebGLRenderer({ canvas, antialias: this.estado.p.ajustes.calidad === 'alta', powerPreference: 'high-performance', failIfMajorPerformanceCaveat: false });
     if (!this.renderer.getContext()) throw new Error('Sin contexto WebGL');
+    this.renderer.shadowMap.enabled = true; this.renderer.shadowMap.type = THREE.PCFShadowMap;
     this.col = new Colisiones(this.plano.cajas, this.plano.suelos);
     shell.delegar({
       nueva: () => this.nuevaPartida(), continuar: () => this.continuar(), bitacora: (s) => { void this.abrirBitacora(s); }, reanudar: () => this.reanudar(), volverMenu: () => this.volverMenu(),
@@ -69,14 +91,18 @@ export class Juego {
       reiniciar: () => { this.estado.reiniciar(); this.estado.p.iniciado = false; this.estado.guardar(true); this.ui.menuPrincipal(this.listo); }, guardar: () => { this.estado.guardar(true); return this.estado.guardadoOk === true; },
       nodoNivel: (n) => (AYUDA_NODO[objetivoActual(this.estado).clave] ?? AYUDA_NODO.fin!)[n]!, salirRide: () => this.salirRecorrido(false),
       modo2d: () => this.abrirHub2D(), guia: () => this.alternarGuia(), camara: () => this.alternarCamaraExplora(),
+      pruebas: () => this.abrirPruebas(), ayuda: () => this.preguntarAyuda(), salirPruebas: () => this.salirPruebas(), pausa3D: (v) => this.pausar3D(v),
     });
     const e = this.ui.els;
     this.input = new Input({ joystick: e.joystick!, zonaCamara: e.zonaCamara!, canvas, btnSaltar: e.btnSaltar!, btnCorrer: e.btnCorrer!, btnInteractuar: e.btnInteractuar!, btnAcel: e.bAcel!, btnFreno: e.bFreno! });
     this.ctx = { estado: this.estado, abrirBitacora: (s) => { void this.abrirBitacora(s); }, sonido: (n) => { if (n === 'ok') this.audio.ok(); else if (n === 'mal') this.audio.mal(); else this.audio.clic(); }, capas: this.ui.capas };
     this.bit = new Bitacora(this.estado, this.ui.capas, () => this.audio.clic());
-    this.mundo = new Mundo(this.plano, this.col, this.scene, this.estado.p.ajustes.calidad === 'baja' ? 2 : 4);
+    this.mundo = new Mundo(this.plano, this.col, this.scene, 8);
     this.control = new ControlCarrito(this.riel);
-    this.nav = new Navegador(this.plano); this.guia = new LineaGuia(this.nav, this.scene);
+    this.nav = new Navegador(this.plano, (id) => this.abre(id)); this.guia = new LineaGuia(this.nav, this.scene);
+    this.maq = new Maquinaria(this.scene, this.plano, this.estado, this.audio);
+    this.av = new AsistenteVoz(this.estado, this.plano, this.voces, (t) => this.ui.toast(t, 5500));
+    this.voces.onSub = (canal, quien, texto) => { if (canal === 'narrador' && this.cine?.shots[this.cine.i]?.negro) return; this.ui.subtituloCanal(canal, quien, texto); };
     this.scene.add(this.camera);
     this.prota.grupo.visible = false; this.scene.add(this.prota.grupo);
     this.nodo.colocar(3, 1.5, 1.4); this.scene.add(this.nodo.grupo); this.nodo.setEstado('apagado');
@@ -105,6 +131,11 @@ export class Juego {
   private bindUI(): void {
     const e = this.ui.els;
     e.omitir!.onclick = () => this.omitirEscena();
+    e.bAyuda!.onclick = () => { this.audio.clic(); this.preguntarAyuda(); };
+    // orientación, barras del navegador, pantalla completa y foco: se ajusta el tamaño SIN reiniciar el capítulo
+    const redim = () => { this.resize(); setTimeout(() => this.resize(), 250); };
+    window.addEventListener('orientationchange', redim); window.visualViewport?.addEventListener('resize', () => this.resize()); document.addEventListener('fullscreenchange', redim); document.addEventListener('webkitfullscreenchange', redim);
+    window.addEventListener('blur', () => { this.voces.pausar(true); }); window.addEventListener('focus', () => { this.voces.pausar(false); this.last = performance.now(); });
     e.rPausa!.onclick = () => { this.control.pausa = !this.control.pausa; this.audio.clic(); };
     e.rCam!.onclick = () => this.cambiarCamara(); e.rRep!.onclick = () => this.iniciarRecorrido(this.ride.modo); e.rSalir!.onclick = () => this.salirRecorrido(false);
     e.bNodo!.onclick = () => { this.audio.clic(); this.ui.panelNodo(objetivoActual(this.estado).clave); this.nodo.proyectar('Ayuda disponible\n(en silencio)'); };
@@ -122,19 +153,30 @@ export class Juego {
   }
 
   aplicarAjustes(): void {
-    const aj = this.estado.p.ajustes, dpr = window.devicePixelRatio || 1;
-    // Presupuesto de píxeles: limita la resolución de render en pantallas de alta densidad (celulares)
-    const tope = aj.calidad === 'baja' ? 0.9e6 : aj.calidad === 'media' ? 1.6e6 : 3.2e6, area = window.innerWidth * window.innerHeight;
-    const maxDpr = aj.calidad === 'baja' ? 1 : aj.calidad === 'media' ? 1.5 : 2;
-    this.renderer.setPixelRatio(Math.max(0.5, Math.min(dpr, maxDpr, Math.sqrt(tope / Math.max(1, area)))));
-    this.resize(); this.mundo.setCalidad(aj.calidad); this.ui.aplicarAjustesVisuales(aj); this.audio.ajustes(aj.musica, aj.efectos, aj.volumen); this.guia.fijarActiva(aj.guiaNavegacion);
+    const aj = this.estado.p.ajustes, dpr = window.devicePixelRatio || 1, pf = PERFILES[aj.calidad] ?? PERFILES.media, g = resolverGrafico(aj.calidad, aj.grafico);
+    // Resolución interna: presupuesto de píxeles del perfil × multiplicador individual (Android no pasa del tope de su perfil)
+    const tope = pf.px * g.res * g.res, area = window.innerWidth * window.innerHeight, maxDpr = pf.dprMax * Math.max(1, g.res);
+    this.renderer.setPixelRatio(Math.max(0.4, Math.min(dpr * g.res, maxDpr, Math.sqrt(tope / Math.max(1, area)))));
+    // El plano lejano de la cámara NO es la visibilidad: esa la gestiona Mundo (radio de habitaciones cargadas)
+    this.camera.far = pf.far; this.camera.updateProjectionMatrix();
+    this.renderer.shadowMap.type = g.sombras === 'alta' ? THREE.PCFSoftShadowMap : THREE.PCFShadowMap;
+    this.resize(); this.mundo.setCalidad(aj.calidad); this.mundo.aplicarGrafico(g, aj.calidad, pf.densidad); this.ui.aplicarAjustesVisuales(aj); this.audio.ajustes(aj.musica, aj.efectos, aj.volumen); this.guia.fijarActiva(aj.guiaNavegacion);
+    const au = aj.audio; for (const c of ['musica', 'ambiente', 'efectos', 'maquinaria'] as const) this.audio.canal(c, au[c].vol, au[c].mute);
+    for (const c of ['narrador', 'asistente'] as const) this.voces.fijar(c, au[c].vol, au[c].mute);
+    this.shellCtrl?.refrescar();
     this.ride.camara = aj.camaraPrimeraPersona ? 'primera' : this.ride.camara; this.estado.guardar();
   }
+
+  /** ¿Se puede cruzar esta puerta? (progreso real o desbloqueo temporal del modo de pruebas). */
+  private abre(id: string): boolean { return this.desbloqueoTotal || PUERTAS[id]!.abre(this.estado); }
+  /** Contexto para el asistente de voz: posición y orientación reales. */
+  private ctxVoz(): CtxVoz { return { modo: this.modo, zonaId: this.zonaId, pos: { x: this.pos.x, y: this.pos.y, z: this.pos.z, camYaw: this.camYaw }, guia: this.guia }; }
+  private preguntarAyuda(): void { this.av.repetir(this.ctxVoz()); }
 
   /** Sincroniza puertas, balizas, energía, tablero y objetivos con el progreso. */
   sincronizarMundo(): void {
     const e = this.estado;
-    for (const p of this.plano.puertas) { const ok = PUERTAS[p.id]!.abre(e); this.mundo.setPuerta(p.id, this.puertaAbierta.has(p.id), ok); }
+    for (const p of this.plano.puertas) { const ok = this.abre(p.id); this.mundo.setPuerta(p.id, this.puertaAbierta.has(p.id), ok); }
     this.mundo.actualizarTablero(e.p.registros, e.flag('epilogo'));
     this.mundo.historialPantalla(e.flag('ch6') ? 'abierto' : 'bloqueado');
     const n = Object.keys({ ch1: 1, ch2: 1, ch3: 1, ch4: 1, ch5: 1, ch6: 1 }).filter((k) => e.flag(k)).length;
@@ -146,12 +188,12 @@ export class Juego {
     const o = objetivoActual(e); const z = this.plano.zonas.find((q) => q.id === o.zona);
     this.ui.setObjetivo(o.texto, z ? `${z.codigo} · ${z.nombre}` : '');
     this.actualizarBalizas(o.objetivoId);
-    const it = this.plano.interactivos.find((i) => i.id === o.objetivoId); this.guia.fijarDestino(it && !e.flag('epilogo') ? { x: it.x, y: it.y, z: it.z } : null);
+    const it = this.plano.interactivos.find((i) => i.id === o.objetivoId); this.nav.fijarPuertas((id) => this.abre(id)); this.guia.fijarDestino(it && !e.flag('epilogo') ? { x: it.x, y: it.y, z: it.z, nombre: it.nombre, r: it.r } : null);
   }
 
   private estadoBaliza(it: Interactivo, objetivoId: string): EstadoBaliza {
     const e = this.estado, id = it.id;
-    if (it.tipo === 'puerta') { const pid = PUERTA_DE[id]; return pid && !PUERTAS[pid]!.abre(e) ? 'bloq' : 'oculto'; }
+    if (it.tipo === 'puerta') { const pid = PUERTA_DE[id]; return pid && !this.abre(pid) ? 'bloq' : 'oculto'; }
     const act = (a: string, req = true): EstadoBaliza => (e.hecha(a) ? 'hecho' : req ? 'disp' : 'bloq');
     switch (id) {
       case 'consola_central': return e.flag('diag') ? 'hecho' : 'disp';
@@ -183,7 +225,7 @@ export class Juego {
   }
 
   private async nuevaPartida(): Promise<void> {
-    this.estado.reiniciar(); this.estado.p.iniciado = true; this.puertaAbierta.clear(); this.col.abiertas.clear();
+    this.estado.reiniciar(); this.estado.p.iniciado = true; this.puertaAbierta.clear(); this.col.abiertas.clear(); this.av.reiniciar(); this.voces.cancelar();
     this.pos = { x: 0, y: 0, z: 50 }; this.yaw = Math.PI; this.camYaw = 0; this.prota.grupo.visible = false;
     this.sincronizarMundo(); this.ui.aplicarAjustesVisuales(this.estado.p.ajustes);
     await this.escena('intro');
@@ -209,6 +251,8 @@ export class Juego {
     this.nodo.grupo.visible = true; if (this.estado.flag('nodoIntro')) this.nodo.setEstado(this.nodo.estado === 'apagado' ? 'espera' : this.nodo.estado);
   }
   private volverMenu(): void {
+    this.voces.cancelar(); if (this.cine) this.omitirEscena();
+    if (this.estado.enPruebas) { this.salirPruebas(); return; }
     if (this.modo === 'recorrido') this.salirRecorrido(true);
     this.estado.p.pos = { x: this.pos.x, y: this.pos.y, z: this.pos.z, yaw: this.yaw }; this.estado.guardar(true);
     this.modo = 'menu'; this.ui.mostrarHud(false); this.ui.mostrarTactil(false); this.prota.grupo.visible = false; this.mundo.mostrar(null); this.ui.menuPrincipal(this.listo);
@@ -221,44 +265,66 @@ export class Juego {
     try { await this.bit.abrir(s); } finally { this.pausa3D = previa; this.last = performance.now(); }
     if (antes === 'explorar' && this.modo === 'panel') { this.modo = 'explorar'; this.input.activo = true; this.input.limpiarPulsos(); }
   }
-  private pausar(): void { if (this.modo !== 'explorar') return; this.modo = 'panel'; this.input.activo = false; this.ui.pausa(); }
+  private pausar(): void { if (this.modo !== 'explorar') return; this.voces.cancelar('asistente'); this.modo = 'panel'; this.input.activo = false; this.ui.pausa(); }
 
   /* ---------------- Cinemáticas ---------------- */
+  /** Reproduce una escena en el mundo 3D con voz del narrador, subtítulos sincronizados y botón «Saltar cinemática». */
   private escena(nombre: string): Promise<void> {
     return new Promise((resolve) => {
-      const shots = ESCENAS[nombre]!; this.modo = 'cine'; this.input.activo = false; this.ui.mostrarHud(false); this.ui.mostrarTactil(false); this.ui.mostrarRide(false);
+      const shots = ESCENAS[nombre]; if (!shots) { resolve(); return; }
+      this.voces.cancelar(); this.modo = 'cine'; this.input.activo = false; this.ui.mostrarHud(false); this.ui.mostrarTactil(false); this.ui.mostrarRide(false); this.ui.setPrompt(null); this.enfoque = null;
       this.ui.els.menu!.hidden = true; this.ui.els.cine!.hidden = false; this.ui.els.cineTitulo!.textContent = '';
-      const vista = { intro: 'exterior', nodo: 'atrio', hangar: 'hangar', revelacion: 'nucleo', epilogo: 'nucleo' }[nombre] ?? 'atrio';
-      this.mundo.mostrar(vista); this.mundo.ocultarBalizas(true); this.prota.grupo.visible = nombre !== 'hangar';
-      this.cine = { shots, i: -1, t: 0, nombre, resolve }; this.siguienteShot();
+      const vista = ({ intro: 'exterior', nodo: 'atrio', circuito: 'hangar', hangar: 'hangar', revelacion: 'nucleo', epilogo: 'nucleo' } as Record<string, string>)[nombre] ?? null;
+      if (vista) this.mundo.mostrar(vista, nombre === 'circuito' ? ['atrio'] : []); this.mundo.ocultarBalizas(true);
+      this.prota.grupo.visible = nombre !== 'hangar' && nombre !== 'circuito';
+      this.cine = { shots, i: -1, t: 0, dur: 1, hablando: false, tok: ++this.cineTok, nombre, resolve }; this.siguienteShot();
     });
   }
   private siguienteShot(): void {
-    const c = this.cine!; c.i++; c.t = 0;
+    const c = this.cine!; c.i++; c.t = 0; c.hablando = false;
     if (c.i >= c.shots.length) { this.terminarEscena(); return; }
-    const s = c.shots[c.i]!; this.ui.els.cineTitulo!.textContent = '';
-    if (s.negro) { this.ui.els.cineTitulo!.textContent = s.texto ?? ''; this.ui.ocultarSub(); this.ui.fundido(s.negro[0], 0); setTimeout(() => this.ui.fundido(s.negro![1], s.dur * 600), 30); }
-    else if (s.texto) this.ui.subtitulo(s.quien ?? '', s.texto, 0, true);
+    const s = c.shots[c.i]!, ui = this.ui; ui.els.cineTitulo!.textContent = ''; c.dur = s.dur;
+    if (s.negro) { ui.els.cineTitulo!.textContent = s.texto ?? ''; ui.ocultarSub(); ui.fundido(s.negro[0], 0); setTimeout(() => ui.fundido(s.negro![1], s.dur * 600), 30); }
+    else ui.fundido(0, 200);
+    if (s.texto) {
+      // la duración efectiva se alarga si la voz necesita más tiempo; la cámara se mueve durante todo el plano
+      c.dur = Math.max(s.dur, (estimarMs(s.texto, 0.85) / 1000) * 0.8);
+      if (s.voz !== 'mudo') {
+        c.hablando = true; const tok = c.tok, i = c.i;
+        void this.voces.decirNarrador(s.texto, { quien: s.quien ?? 'Narrador', tono: s.voz ?? 'narrador' }).then(() => { if (this.cine && this.cine.tok === tok && this.cine.i === i) this.cine.hablando = false; });
+      } else ui.subtitulo(s.quien ?? '', s.texto, 0, true);
+    }
     if (s.accion) this.accionEscena(s.accion, s);
-    if (c.nombre === 'nodo' && c.i === 1) this.nodo.setEstado('escaneo');
   }
   private accionEscena(a: string, s: Plano3): void {
+    const dur = this.cine?.dur ?? s.dur;
     switch (a) {
-      case 'prota_camina': this.ponerProta(0, 0, 38.5, Math.PI); this.cineMove = { x0: 0, z0: 38.5, x1: 0, z1: 29.5, dur: s.dur, t: 0 }; this.prota.reproducir('walk'); break;
-      case 'abrir_porton': this.abrirPuerta('porton'); this.estado.setFlag('intro'); this.cineMove = { x0: 0, z0: 29.5, x1: 0, z1: 20.5, dur: s.dur, t: 0 }; this.prota.reproducir('walk'); break;
+      case 'prota_camina': this.ponerProta(0, 0, 38.5, Math.PI); this.cineMove = { x0: 0, z0: 38.5, x1: 0, z1: 29.5, dur, t: 0 }; this.prota.reproducir('walk'); break;
+      case 'abrir_porton': this.abrirPuerta('porton'); this.estado.setFlag('intro'); this.cineMove = { x0: 0, z0: 29.5, x1: 0, z1: 20.5, dur, t: 0 }; this.prota.reproducir('walk'); break;
       case 'nodo_activa': this.ponerProta(0, 0, 7.5, Math.PI); this.nodo.grupo.visible = true; this.nodo.colocar(3, 1.55, 1.4); this.nodo.setEstado('activacion'); this.audio.notificar(); this.estado.setFlag('nodoIntro'); this.prota.reproducir('idle'); break;
-      case 'luces_hangar': this.mundo.energia.hangar = 0.95; this.audio.puerta(); this.estado.setFlag('luces_hangar'); break;
+      case 'nodo_escaneo': this.nodo.setEstado('escaneo'); break;
+      case 'luces_hangar': this.mundo.energia.hangar = 0.95; this.audio.puerta(); this.estado.setFlag('luces_hangar'); Bus.emit({ t: 'carrito', fase: 'prep' }); break;
+      case 'hangar_prep': case 'carrito_prep': Bus.emit({ t: 'carrito', fase: 'prep' }); this.audio.puerta(); break;
+      case 'hangar_registros': Bus.emit({ t: 'capitulo', n: 0 }); this.audio.notificar(); break;
       case 'historial_abre': this.ponerProta(0, 4.5, -16.1, Math.PI); this.prota.reproducir('examine'); this.mundo.historialTexto(['REPRODUCIENDO…', 'GRABACIÓN · INVESTIGADOR', 'RESP. DE VALIDACIÓN'], '#37c28a'); this.audio.notificar(); break;
       case 'mostrar_orden': this.mundo.historialTexto(['ORDEN DE SUSPENSIÓN', 'CES-07 · SUSP-07', 'AUTORIZA: RESP. VALIDACIÓN', 'CREDENCIAL: ID-0417'], '#d04a3c'); this.audio.mal(); break;
+      case 'prota_cara': this.prota.reproducir('idle'); this.audio.notificar(); break;
       case 'responsable': this.ui.els.cineTitulo!.textContent = 'RESPONSABLE IDENTIFICADO: USTED'; this.mundo.historialTexto(['RESPONSABLE IDENTIFICADO', '>> USTED <<', 'ID-0417'], '#e5a84b'); this.audio.notificar(); break;
-      case 'luces_progresivas': this.energiaTween = { dur: s.dur, t: 0 }; this.mundo.actualizarTablero(this.estado.p.registros, true); this.mundo.historialTexto(['MODO SEGURO ACTIVO', 'SERIE ORIGINAL RESTAURADA'], '#37c28a'); this.prota.reproducir('interact'); break;
+      case 'luces_progresivas': this.energiaTween = { dur, t: 0 }; this.mundo.actualizarTablero(this.estado.p.registros, true); this.mundo.historialTexto(['MODO SEGURO ACTIVO', 'SERIE ORIGINAL RESTAURADA'], '#37c28a'); this.prota.reproducir('interact'); break;
       case 'sesion08': this.mundo.pantallaSecundaria(true); this.audio.notificar(); this.prota.reproducir('idle'); break;
     }
   }
-  private omitirEscena(): void { const c = this.cine; if (!c) return; for (let k = c.i; k < c.shots.length; k++) { const s = c.shots[k]!; if (s.accion && k > c.i) this.accionEscena(s.accion, s); } this.cineMove = null; this.terminarEscena(); }
+  /** «Saltar cinemática»: aplica las acciones pendientes (estado narrativo correcto), detiene la voz y devuelve el control. */
+  private omitirEscena(): void {
+    const c = this.cine; if (!c) return;
+    for (let k = c.i + 1; k < c.shots.length; k++) { const s = c.shots[k]!; if (s.accion) this.accionEscena(s.accion, s); }
+    this.cineMove = null; this.energiaTween = null; this.terminarEscena();
+  }
   private terminarEscena(): void {
-    const c = this.cine!; this.cine = null; this.cineMove = null; this.ui.ocultarSub(); this.ui.els.cine!.hidden = true; this.ui.els.cineTitulo!.textContent = ''; this.ui.fundido(0, 300); this.mundo.ocultarBalizas(false);
+    const c = this.cine; if (!c) return; this.cine = null; this.cineMove = null; this.voces.cancelar('narrador'); this.ui.ocultarSub(); this.ui.els.cine!.hidden = true; this.ui.els.cineTitulo!.textContent = ''; this.ui.fundido(0, 300); this.mundo.ocultarBalizas(false);
     if (c.nombre === 'intro') { this.estado.setFlag('intro'); this.abrirPuerta('porton'); }
+    if (c.nombre === 'nodo') { this.estado.setFlag('nodoIntro'); this.nodo.grupo.visible = true; }
+    if (c.nombre === 'epilogo' || c.nombre === 'revelacion') this.camera.up.set(0, 1, 0);
     c.resolve();
   }
   private abrirPuerta(id: string): void { this.puertaAbierta.add(id); this.col.abiertas.add(id); this.mundo.setPuerta(id, true, true); this.audio.puerta(); }
@@ -266,14 +332,15 @@ export class Juego {
   private actualizarCine(dt: number): void {
     const c = this.cine; if (!c) return;
     const s = c.shots[c.i]; if (!s) return;
-    c.t += dt; const u = Math.min(1, c.t / s.dur), k = ss(u);
+    c.t += dt; const u = Math.min(1, c.t / c.dur), k = ss(u);
     this.camera.position.lerpVectors(v3(s.from), v3(s.to), k);
     const look = s.look2 ? new THREE.Vector3().lerpVectors(v3(s.look), v3(s.look2), k) : v3(s.look);
     this.camera.lookAt(look);
     if (this.cineMove) { const m = this.cineMove; m.t += dt; const f = Math.min(1, m.t / m.dur); this.pos.x = m.x0 + (m.x1 - m.x0) * f; this.pos.z = m.z0 + (m.z1 - m.z0) * f; this.prota.grupo.position.set(this.pos.x, 0, this.pos.z); this.prota.grupo.rotation.y = Math.atan2(m.x1 - m.x0, m.z1 - m.z0); if (f >= 1) { this.cineMove = null; this.prota.reproducir('idle'); } }
     if (this.energiaTween) { const e = this.energiaTween; e.t += dt; const f = Math.min(1, e.t / e.dur); for (const z of this.plano.zonas) this.mundo.energia[z.id] = Math.max(this.mundo.energia[z.id] ?? 0.4, 0.4 + 0.6 * f); if (f >= 1) this.energiaTween = null; }
     this.prota.actualizar(dt);
-    if (c.t >= s.dur + 0.15) this.siguienteShot();
+    // el plano termina cuando la cámara llegó y la voz acabó (con tope de seguridad: nunca queda congelado)
+    if (c.t >= c.dur + 0.15 && (!c.hablando || c.t > c.dur + 7)) this.siguienteShot();
   }
 
   /* ---------------- Exploración ---------------- */
@@ -350,6 +417,12 @@ export class Juego {
       else if (inp.pulso('bitacora')) void this.abrirBitacora();
       else if (inp.pulso('nodo') && this.estado.p.ajustes.nodoAyuda) this.ui.els.bNodo!.click();
     }
+    // enfoque breve sobre un documento recién descubierto (acercamiento suave de cámara)
+    if (this.enfoque) {
+      const e = this.enfoque; e.t -= dt;
+      if (e.t <= 0 || this.modo !== 'explorar') { this.enfoque = null; this.camera.fov = this.fovBase; this.camera.updateProjectionMatrix(); }
+      else { const kk = Math.min(1, e.t / 2.6), w = Math.sin(Math.min(1, (1 - kk) * 3) * Math.PI / 2) * (kk > 0.25 ? 1 : kk * 4); const q0 = this.camera.quaternion.clone(); this.camera.lookAt(e.x, e.y + 1, e.z); const q1 = this.camera.quaternion.clone(); this.camera.quaternion.copy(q0).slerp(q1, w * 0.85); this.camera.fov = this.fovBase - 12 * w; this.camera.updateProjectionMatrix(); }
+    }
   }
   private panelAnim: string | null = null;
   private objetivoMapa(): { x: number; y: number; z: number; texto: string } | undefined { const o = objetivoActual(this.estado); const it = this.plano.interactivos.find((i) => i.id === o.objetivoId); return it ? { x: it.x, y: it.y, z: it.z, texto: o.texto } : undefined; }
@@ -371,8 +444,8 @@ export class Juego {
   }
 
   private camaraTercera(dt: number): void {
-    const dist = 4.1, head = new THREE.Vector3(this.pos.x, this.pos.y + 1.55, this.pos.z);
-    const cp = Math.cos(this.camPitch), des = new THREE.Vector3(head.x + Math.sin(this.camYaw) * cp * dist, head.y + Math.sin(this.camPitch) * dist, head.z + Math.cos(this.camYaw) * cp * dist);
+    const dist = this.camAlta ? 9.5 : 4.1, head = new THREE.Vector3(this.pos.x, this.pos.y + 1.55, this.pos.z), pit = this.camAlta ? 1.0 : this.camPitch;
+    const cp = Math.cos(pit), des = new THREE.Vector3(head.x + Math.sin(this.camYaw) * cp * dist, head.y + Math.sin(pit) * dist, head.z + Math.cos(this.camYaw) * cp * dist);
     const t = this.col.rayo(head.x, head.y, head.z, des.x, des.y, des.z);
     if (t < 1) { const f = Math.max(0.22, t - 0.08); des.lerpVectors(head, des, f); }
     des.y = Math.max(des.y, this.pos.y + 0.5);
@@ -386,7 +459,7 @@ export class Juego {
   private actualizarZona(): void {
     const z = zonaDe(this.plano, this.pos.x, this.pos.y + 0.3, this.pos.z), id = z?.id ?? this.zonaId;
     if (id !== this.zonaId) {
-      const prev = this.zonaId; this.zonaId = id; this.mundo.mostrar(id); this.audio.setZona(id);
+      const prev = this.zonaId; this.zonaId = id; this.mundo.mostrar(id); this.audio.setZona(id); if (this.modo === 'explorar' && id) this.av.alEntrarZona(id);
       if (prev && this.modo === 'explorar' && !this.estado.p.ajustes.movReducido) { this.ui.fundido(0.5, 120); setTimeout(() => { if (this.modo === 'explorar') this.ui.fundido(0, 420); }, 140); }
       const zz = this.plano.zonas.find((q) => q.id === id); if (zz && this.modo === 'explorar') this.ui.setZonaEtq(`${zz.codigo} · ${zz.nombre}`);
       if (id === 'atrio' && this.estado.flag('intro') && !this.estado.flag('nodoIntro') && this.modo === 'explorar') void this.escenaNodo();
@@ -396,7 +469,7 @@ export class Juego {
 
   private actualizarPuertas(): void {
     for (const p of this.plano.puertas) {
-      const ok = PUERTAS[p.id]!.abre(this.estado); const d = Math.hypot(p.x - this.pos.x, p.z - this.pos.z), dy = Math.abs(p.y - this.pos.y);
+      const ok = this.abre(p.id); const d = Math.hypot(p.x - this.pos.x, p.z - this.pos.z), dy = Math.abs(p.y - this.pos.y);
       const abierta = this.puertaAbierta.has(p.id);
       if (ok && !abierta && d < 4.6 && dy < 3.2) { this.abrirPuerta(p.id); }
       else if (abierta && (d > 7.5 || dy > 4) && p.id !== 'porton') { this.puertaAbierta.delete(p.id); this.col.abiertas.delete(p.id); this.mundo.setPuerta(p.id, false, ok); }
@@ -406,7 +479,7 @@ export class Juego {
   /* ---------------- Interacción ---------------- */
   private textoPrompt(it: Interactivo): { t: string; bloq: boolean } | null {
     const e = this.estado;
-    if (it.tipo === 'puerta') { const pid = PUERTA_DE[it.id]!; return PUERTAS[pid]!.abre(e) ? null : { t: PUERTAS[pid]!.motivo, bloq: true }; }
+    if (it.tipo === 'puerta') { const pid = PUERTA_DE[it.id]!; return this.abre(pid) ? null : { t: PUERTAS[pid]!.motivo, bloq: true }; }
     switch (it.id) {
       case 'consola_central': return { t: e.flag('diag') ? 'EXAMINAR CONSOLA · informe' : 'EXAMINAR CONSOLA · diagnóstico inicial', bloq: false };
       case 'carrito': return { t: 'SUBIR AL CARRITO', bloq: false }; case 'ascensor': return { t: this.mundo.ascensor.y < 2.2 ? 'ASCENSOR · subir a la galería' : 'ASCENSOR · bajar a la planta', bloq: false };
@@ -423,7 +496,7 @@ export class Juego {
       const d = Math.hypot(it.x - this.pos.x, it.z - this.pos.z);
       if (d > it.r || Math.abs(it.y - this.pos.y) > 2.4) continue;
       if (it.id === 'nodo7' && !this.nodo.grupo.visible) continue;
-      if (it.tipo === 'puerta' && PUERTAS[PUERTA_DE[it.id]!]!.abre(this.estado)) continue;
+      if (it.tipo === 'puerta' && this.abre(PUERTA_DE[it.id]!)) continue;
       if (d < md) { md = d; mejor = it; }
     }
     this.interAct = mejor;
@@ -433,18 +506,22 @@ export class Juego {
   }
 
   private async conPanel<T>(f: () => Promise<T>, anim: string | null = 'examine'): Promise<T> {
-    this.modo = 'panel'; this.input.activo = false; this.ui.setPrompt(null); this.panelAnim = anim; this.audio.clic();
+    this.modo = 'panel'; this.input.activo = false; this.ui.setPrompt(null); this.panelAnim = anim; this.audio.clic(); this.voces.cancelar();
     this.prota.reproducir(anim ?? 'idle'); this.rotarHacia();
     try { return await f(); } finally { this.panelAnim = null; if (this.modo === 'panel') { this.modo = 'explorar'; this.input.activo = true; this.input.limpiarPulsos(); } this.sincronizarMundo(); }
   }
   private rotarHacia(): void { const it = this.interAct; if (it && it.id !== 'ascensor') { this.yaw = Math.atan2(it.x - this.pos.x, it.z - this.pos.z); this.prota.grupo.rotation.y = this.yaw; } }
 
-  private hooks: A.Hooks = { registro: () => { this.audio.ok(); this.mundo.actualizarTablero(this.estado.p.registros); this.ui.setProgreso(this.estado.recuperados); }, tanques: (v) => this.mundo.setTanques(v) };
+  private hooks: A.Hooks = { registro: (i) => { this.audio.ok(); this.mundo.actualizarTablero(this.estado.p.registros); this.ui.setProgreso(this.estado.recuperados); Bus.emit({ t: 'registro', i }); }, tanques: (v) => { this.mundo.setTanques(v); Bus.emit({ t: 'tanques', v }); } };
 
   private async doc(id: string): Promise<void> {
     const nueva = !this.estado.p.docs.includes(id);
     await this.conPanel(() => A.mostrarDoc(this.ctx, id));
-    if (nueva) { this.audio.notificar(); this.ui.toast('Documento guardado en «Documentos y pistas».', 3200); }
+    if (nueva) {
+      this.audio.notificar(); this.ui.toast('Documento guardado en «Documentos y pistas».', 3200);
+      const linea = NARRA_DOC[id], it = this.plano.interactivos.find((q) => q.id === id);
+      if (linea) { if (it) this.enfoque = { x: it.x, y: it.y, z: it.z, t: 2.6 }; void this.voces.decirNarrador(linea, { quien: 'Narrador' }); }
+    }
   }
 
   private async accion(it: Interactivo): Promise<void> {
@@ -495,11 +572,17 @@ export class Juego {
     this.sincronizarMundo();
     if (!ok) return;
     const nuevo = ['ch1', 'ch2', 'ch3', 'ch4', 'ch5', 'ch6'].find((k) => this.estado.flag(k) && !antes.has(k));
-    if (!nuevo) return;
-    this.audio.ok();
+    if (!nuevo) { this.av.alCompletarActividad(null, () => this.ctxVoz()); return; }
+    this.audio.ok(); const n = Number(nuevo.slice(2)); Bus.emit({ t: 'capitulo', n });
     const msg: Record<string, string> = { ch1: 'Capítulo 1 completado: se abrió el laboratorio (LB-02) en el atrio.', ch2: 'Capítulo 2 completado: se abrió la cámara hidráulica (CH-03).', ch3: 'Capítulo 3 completado: se abrió mantenimiento (MT-04).', ch4: 'Capítulo 4 completado: se restauró la alimentación del hangar.', ch5: 'Capítulo 5 completado: se abrió el núcleo (NC-07) desde la galería.', ch6: 'Capítulo 6 completado: el historial restringido está disponible.' };
     this.ui.toast(msg[nuevo]!, 5500);
-    if (nuevo === 'ch4') { setTimeout(async () => { if (this.modo !== 'explorar') return; await this.escena('hangar'); this.entrarExploracion(); }, 1200); }
+    void this.transicionCapitulo(n);
+  }
+  /** Transición cinematográfica entre capítulos (con «Saltar cinemática»); después el asistente explica qué se desbloqueó. */
+  private async transicionCapitulo(n: number): Promise<void> {
+    await new Promise((r) => setTimeout(r, 700));
+    if (this.modo === 'explorar' && n >= 1 && n <= 5) { await this.escena('cap' + n); if (n === 4) await this.escena('hangar'); this.entrarExploracion(); }
+    this.av.alCompletarActividad(n, () => this.ctxVoz());
   }
 
   private async menuHidraulica(): Promise<void> {
@@ -538,7 +621,10 @@ export class Juego {
     let cerrar = () => { /* */ };
     await this.conPanel(async () => { await new Promise<void>((res) => { const p = this.ui.panel(soloConsola ? 'Consola del circuito' : 'Carrito experimental', h('div', null, h('p', null, 'El riel se generó desde los siete registros: la altura es el nivel (escala constante) y la progresión es el tiempo. Los aros ámbar son registros originales; los tramos turquesa son estimaciones.'), lista)); cerrar = () => { p.cerrar(); res(); }; p.el.parentElement?.querySelector('.btn.pri')?.addEventListener('click', () => res()); }); });
     if (accion === 'refl') { const antes = new Set(['ch1', 'ch2', 'ch3', 'ch4'].filter((k) => e.flag(k))); const ok = await this.conPanel(() => abrirAsistente(ctx, 'rec_refl', 'Recorrido · Interpretación', A.recReflexion(ctx))); this.despuesActividad(ok, antes); }
-    else if (accion === 'guiado' || accion === 'manual') this.iniciarRecorrido(accion);
+    else if (accion === 'guiado' || accion === 'manual') {
+      if (!e.flag('circuitoCine')) { e.setFlag('circuitoCine'); await this.escena('circuito'); this.entrarExploracion(); }
+      this.iniciarRecorrido(accion);
+    }
   }
 
   private iniciarRecorrido(modo: ModoCarrito): void {
@@ -549,6 +635,7 @@ export class Juego {
     this.ui.mostrarHud(false); this.ui.mostrarTactil(false); this.ui.mostrarRide(true); this.ui.els.rManual!.style.display = modo === 'manual' ? '' : 'none'; this.ui.els.rRep!.style.display = 'none';
     this.ui.els.rPausa!.textContent = '⏸'; this.ride.ico = '⏸'; this.mundo.mostrar('atrio', ['hangar', 'nucleo']);
     this.actualizarCarrito(0); this.camPos.copy(this.camera.position);
+    Bus.emit({ t: 'carrito', fase: 'inicio' });
     this.ui.toast(modo === 'guiado' ? 'Recorrido guiado: puedes pausar y cambiar de cámara (C) sin reiniciar.' : 'Modo manual: acelera (W/▲) y frena (S/■).', 4500);
   }
   private cambiarCamara(): void { this.ride.camara = this.ride.camara === 'primera' ? 'tercera' : 'primera'; this.audio.clic(); this.prota.grupo.visible = this.ride.camara === 'tercera'; this.ui.toast(this.ride.camara === 'primera' ? 'Cámara: primera persona' : 'Cámara: tercera persona', 1800); }
@@ -564,7 +651,7 @@ export class Juego {
     inp.consumirCamara();
     const reduc = this.estado.p.ajustes.movReducido;
     this.control.actualizar(dt, { acelerar: inp.acelerar, frenar: inp.frenar });
-    this.actualizarCarrito(dt); this.audio.rumble(this.control.pausa ? 0 : this.control.v);
+    this.actualizarCarrito(dt); this.audio.rumble(this.control.pausa ? 0 : this.control.v); this.maq.carritoEstado(this.riel.en(this.control.s).t, this.control.v);
     const m = this.riel.en(this.control.s), c = this.carrito.grupo.position, T = new THREE.Vector3(m.tx, m.ty, m.tz);
     if (this.ride.camara === 'primera') {
       const ojo = new THREE.Vector3(); this.carrito.ojo.getWorldPosition(ojo);
@@ -598,7 +685,7 @@ export class Juego {
   /** Sale del carrito: a la plataforma de llegada si el recorrido terminó; si no, a la de salida. */
   private salirRecorrido(silencioso = false, llegada = false): void {
     if (this.modo !== 'recorrido') return;
-    this.audio.rumble(0); this.carrito.grupo.remove(this.prota.grupo); this.scene.add(this.prota.grupo); this.prota.reproducir('stand', 0.1);
+    this.audio.rumble(0); Bus.emit({ t: 'carrito', fase: 'fin' }); this.maq.carritoEstado(0, 0); this.carrito.grupo.remove(this.prota.grupo); this.scene.add(this.prota.grupo); this.prota.reproducir('stand', 0.1);
     const fin = llegada || this.ride.fin; const p = fin && this.control.fin ? this.plano.llegada : this.plano.salida;
     this.ponerProta(p.x, p.y, p.z, fin ? Math.PI * 0.5 : Math.PI * 1.5); this.camYaw = this.yaw - Math.PI;
     if (!fin) { this.carrito.grupo.position.set(0, -50, 0); }
@@ -621,6 +708,77 @@ export class Juego {
     await this.conPanel(() => A.modal(this.ctx, 'Fin · Sesión 08 sin clasificar', `<p>Reconstruiste la serie, verificaste el circuito y descubriste quién ordenó el cierre. <b>Los datos no cuentan necesariamente la historia que queremos ver: hay que aprender a interpretarlos.</b></p><p>Puedes abrir el informe para revisar tu desempeño y exportarlo para tu docente.</p>`, 'Seguir explorando', [h('button', { class: 'btn sec', type: 'button', onclick: () => this.ui.informe() }, '📊 Ver informe')]), null);
   }
 
+  /* ---------------- Modo de pruebas (progreso independiente de la partida educativa) ---------------- */
+  private dbgFrames = 0; private dbgAcc = 0;
+  readonly accPruebas: AccPruebas = {
+    activo: () => this.estado.enPruebas, actual: () => this.presetActual, desbloqueado: () => this.desbloqueoTotal, fps: () => this.dbg,
+    ir: (id) => { void this.irAPrueba(id); },
+    siguiente: () => { const i = PRUEBAS.findIndex((p) => p.id === this.presetActual), sig = PRUEBAS[i + 1]; if (!sig) { this.ui.toast('Ya estás en el último punto de la historia.'); return; } void this.irAPrueba(sig.id); },
+    reiniciarCap: () => { void this.irAPrueba(this.presetActual); },
+    saltarAct: () => { const antes = new Set(['ch1', 'ch2', 'ch3', 'ch4', 'ch5', 'ch6'].filter((k) => this.estado.flag(k))); const a = saltarActividad(this.estado); this.ui.toast(a ? `Actividad «${a}» marcada solo en el progreso de pruebas.` : 'No quedan actividades por saltar.', 3500); this.despuesActividad(!!a, antes); },
+    cine: (n) => { void this.reproducirCine(n); },
+    carrito: () => { void this.irAPrueba('cap5').then(() => { this.iniciarRecorrido('guiado'); }); },
+    camaras: () => { if (this.modo === 'explorar') { if (!this.fp && !this.camAlta) { this.alternarCamaraExplora(); } else if (this.fp) { this.alternarCamaraExplora(); this.camAlta = true; this.ui.toast('Cámara elevada', 1600); } else { this.camAlta = false; this.ui.toast('Cámara en tercera persona', 1600); } } else this.ui.toast('Entra primero en un capítulo para probar las cámaras.'); },
+    desbloquear: (v) => { this.desbloqueoTotal = v; this.sincronizarMundo(); this.ui.toast(v ? 'Habitaciones desbloqueadas temporalmente.' : 'Puertas según el progreso.', 2500); return v; },
+    objetivo: () => { const o = objetivoActual(this.estado), z = this.plano.zonas.find((q) => q.id === o.zona); return `${o.texto}\n[${o.clave}] · ${z ? `${z.codigo} ${z.nombre}` : o.zona} · objeto: ${o.objetivoId}`; },
+    posicion: () => { this.colocarCerca(objetivoActual(this.estado).objetivoId); this.entrarExploracion(); this.ui.toast('Posición restablecida junto al objetivo.', 2200); },
+    stats: (v) => { this.dbg = v; },
+    probarVoz: (c) => { void this.voces.probar(c); },
+    perfil: (c) => { const aj = this.estado.p.ajustes; aj.calidad = c; aj.grafico = grafico(c); this.aplicarAjustes(); this.ui.toast(`Perfil gráfico: ${PERFILES[c].nombre}`, 2000); },
+    salir: () => this.salirPruebas(),
+  };
+  abrirPruebas(): void {
+    if (!this.estado.enPruebas) {
+      if (this.modo === 'explorar' || this.modo === 'panel') this.estado.p.pos = { x: this.pos.x, y: this.pos.y, z: this.pos.z, yaw: this.yaw };
+      this.estado.entrarPruebas(); prepararPrueba(this.estado, 'atrio'); this.av.reiniciar(); this.ui.pruebasInd(true);
+    }
+    this.ui.panelPruebas(this.accPruebas);
+  }
+  private resetMundoEstado(): void {
+    this.puertaAbierta.clear(); this.col.abiertas.clear(); const p = this.estado.p; if (p.flags.porton || p.flags.intro) { this.col.abiertas.add('porton'); this.puertaAbierta.add('porton'); }
+    this.mundo.setTanques([0.4, 0.4, 0.4, 0.4, 0.4]); this.zonaId = null; this.sincronizarMundo();
+  }
+  /** Coloca al personaje junto a un objeto interactivo, en un punto libre de su misma habitación. */
+  private colocarCerca(objId?: string): void {
+    const it = this.plano.interactivos.find((i) => i.id === objId); if (!it) { this.ponerProta(0, 0, 8.5, Math.PI); return; }
+    for (let r = 1.5; r <= 4.4; r += 0.4) for (let a = 0; a < 24; a++) {
+      const x = it.x + Math.cos((a / 24) * Math.PI * 2) * r, z = it.z + Math.sin((a / 24) * Math.PI * 2) * r, gy = this.col.suelo(x, z, it.y, 0.5);
+      if (gy !== null && !this.col.bloquea(x, z, 0.4, gy) && zonaDe(this.plano, x, gy + 0.3, z)?.id === it.zona) { this.ponerProta(x, gy, z, Math.atan2(it.x - x, it.z - z)); this.seguro = { x, y: gy, z }; return; }
+    }
+    this.ponerProta(it.x, it.y, it.z, Math.PI);
+  }
+  private async irAPrueba(id: string): Promise<void> {
+    if (!this.estado.enPruebas) return;
+    this.voces.cancelar(); if (this.cine) this.omitirEscena(); if (this.modo === 'recorrido') this.salirRecorrido(true);
+    const def = prepararPrueba(this.estado, id); this.presetActual = def.id; this.av.reiniciar(); this.desbloqueoTotal = false;
+    this.ui.cerrarPaneles(); this.ui.els.menu!.hidden = true; this.resetMundoEstado();
+    if (def.id === 'prologo') { this.ponerProta(0, 0, 50, Math.PI); await this.escena('intro'); this.ponerProta(0, 0, 25.5, Math.PI); this.entrarExploracion(); return; }
+    if (def.pos) { this.ponerProta(...def.pos); this.entrarExploracion(); return; }
+    this.colocarCerca(def.objetivoId); this.entrarExploracion();
+    if (def.id === 'epilogo') { await this.escena('epilogo'); this.estado.setFlag('epilogo'); this.sincronizarMundo(); this.entrarExploracion(); this.ponerProta(0, 4.5, -15.2, Math.PI); }
+  }
+  private async reproducirCine(n: string): Promise<void> {
+    if (!ESCENAS[n]) return; this.ui.cerrarPaneles(); this.ui.els.menu!.hidden = true;
+    if (this.modo === 'menu' || this.modo === 'carga') { this.ponerProta(0, 0, 8.5, Math.PI); this.resetMundoEstado(); }
+    await this.escena(n); this.entrarExploracion(); this.sincronizarMundo();
+  }
+  /** Sale del modo de pruebas y restaura la partida educativa EXACTAMENTE como estaba (el progreso real nunca se modificó). */
+  private salirPruebas(): void {
+    if (!this.estado.enPruebas) return;
+    this.voces.cancelar(); if (this.cine) this.omitirEscena(); if (this.modo === 'recorrido') this.salirRecorrido(true);
+    this.desbloqueoTotal = false; this.dbg = false; this.estado.salirPruebas(); this.ui.pruebasInd(false); this.ui.cerrarPaneles();
+    this.modo = 'menu'; this.input.activo = false; this.ui.mostrarHud(false); this.ui.mostrarTactil(false); this.prota.grupo.visible = false; this.camera.fov = this.fovBase; this.camera.updateProjectionMatrix(); this.enfoque = null;
+    this.resetMundoEstado(); this.mundo.mostrar(null); this.av.reiniciar(); this.ui.menuPrincipal(this.listo, 'Saliste del modo de pruebas: tu partida educativa se restauró exactamente como estaba.');
+  }
+  private dbgActualizar(dt: number): void {
+    const el = this.ui.els.dbg!; if (!this.dbg) { el.hidden = true; return; }
+    el.hidden = false; this.dbgFrames++; this.dbgAcc += dt; this.dbgT += dt; if (this.dbgT < 0.5) return;
+    const fps = this.dbgFrames / Math.max(1e-3, this.dbgAcc), i = this.renderer.info; el.textContent = `FPS ${fps.toFixed(0)} · cuadro ${(1000 / Math.max(1, fps)).toFixed(1)} ms · △ ${i.render.triangles} · dibujos ${i.render.calls} · habitaciones ${this.mundo.zonasCargadas.length}`;
+    this.dbgT = 0; this.dbgFrames = 0; this.dbgAcc = 0;
+  }
+  /** Contenidos/2D: pausa o reanuda el mundo 3D (no se renderiza mientras se usan). */
+  pausar3D(v: boolean): void { this.pausa3D = v; if (!v) this.last = performance.now(); }
+
   /* ---------------- Bucle ---------------- */
   private last = performance.now();
   private tick = (now: number): void => {
@@ -638,9 +796,11 @@ export class Juego {
       }
       const foco = this.modo === 'recorrido' ? this.carrito.grupo.position : this.modo === 'cine' || this.modo === 'menu' ? this.camera.position : new THREE.Vector3(this.pos.x, this.pos.y + 1, this.pos.z);
       this.mundo.actualizar(dt, this.t, foco, this.modo === 'menu' || this.modo === 'cine' ? 'atrio' : this.zonaId);
+      { const aj = this.estado.p.ajustes, gr = resolverGrafico(aj.calidad, aj.grafico); this.maq.actualizar(dt, this.t, this.mundo.zonasVisibles(), foco, { deco: aj.calidad === 'baja' || aj.movReducido ? 0.5 : 1, efectos: gr.efectos }); }
+      this.av.actualizar(dt, this.ctxVoz());
       if (this.modo === 'panel' || this.modo === 'explorar' || this.modo === 'recorrido') this.audio.actualizar(dt);
       this.guia.actualizar(dt, this.t, { x: this.pos.x, y: this.pos.y, z: this.pos.z }, this.modo === 'explorar', this.estado.p.ajustes.movReducido);
-      this.orientacion(); this.medirFps(dt);
+      this.orientacion(); this.medirFps(dt); this.dbgActualizar(dt);
     } catch (e) { console.error(e); }
     this.renderer.render(this.scene, this.camera);
   };
@@ -660,7 +820,7 @@ export class Juego {
     if (this.fpsT > 6) {
       const fps = this.fpsN / this.fpsAcc, aj = this.estado.p.ajustes;
       // Objetivo ≈ 30 FPS: si se mide menos de ~26 FPS sostenidos se baja un nivel de calidad (nunca se afirma un FPS no medido)
-      if (fps < 26 && aj.calidad !== 'baja' && this.autoBajada < 2) { this.autoBajada++; aj.calidad = aj.calidad === 'alta' ? 'media' : 'baja'; this.aplicarAjustes(); this.ui.toast(`Rendimiento bajo (${Math.round(fps)} FPS medidos): calidad ${aj.calidad === 'baja' ? 'optimizada' : 'equilibrada'}. Puedes cambiarla en Configuración.`, 6000); }
+      if (fps < 26 && aj.calidad !== 'baja' && this.autoBajada < 2) { this.autoBajada++; aj.calidad = aj.calidad === 'alta' ? 'media' : 'baja'; aj.grafico = grafico(aj.calidad); this.aplicarAjustes(); this.ui.toast(`Rendimiento bajo (${Math.round(fps)} FPS medidos): calidad ${aj.calidad === 'baja' ? 'optimizada' : 'equilibrada'}. Puedes cambiarla en Configuración.`, 6000); }
       this.fpsAcc = 0; this.fpsN = 0; this.fpsT = 0;
     }
   }

@@ -1,0 +1,141 @@
+import type { Estado } from '../core/Estado';
+import type { Plano } from '../world/Plano';
+import type { LineaGuia } from '../world/LineaGuia';
+import type { Voces } from '../engine/Voces';
+import { objetivoActual } from '../narrative/Historia';
+
+/**
+ * Asistente de voz contextual (independiente del narrador y de NODO-7). Dice QUÉ hacer, A DÓNDE ir, con QUÉ objeto interactuar,
+ * cómo usar un mecanismo nuevo, cuándo se desbloquea una zona y cómo continuar. Las indicaciones espaciales usan la posición y la
+ * orientación REALES de la cámara y el siguiente punto de la ruta (no la línea recta a través de las paredes).
+ * No resuelve las actividades matemáticas: solo orienta. Evita repetir instrucciones y hace recordatorios espaciados.
+ */
+export interface PoseVoz { x: number; y: number; z: number; camYaw: number }
+export interface CtxVoz { modo: string; zonaId: string | null; pos: PoseVoz; guia: LineaGuia }
+
+const COMO_USAR: Record<string, string> = {
+  diag: 'El diagnóstico es tu punto de partida: no ofrece pistas, responde con calma.',
+  ar_org: 'Esta terminal recupera registros: lee cada tarjeta y colócala en el día que le corresponde.',
+  ar_cmp: 'Compara cada valor de la tabla con su punto en la gráfica antigua. Usa el regulador para indicar el nivel.',
+  ar_est: 'Mueve la sonda por la gráfica y observa cuándo coincide con un registro medido.',
+  lab_mesa: 'Toca el plano para ubicar cada punto: el brazo robótico lo marcará en el tablero. Puedes afinar con los botones más y menos.',
+  hid_1: 'Elige un experimento: predice primero, mueve los reguladores de los depósitos y observa cómo cambia la gráfica.', hid_2: 'Elige un experimento: predice primero, mueve los reguladores y observa la gráfica.', hid_3: 'Elige un experimento: predice, modifica los depósitos y explica lo que observaste.',
+  mt_clas: 'Completa los módulos del panel. Puedes consultar la bitácora antes de continuar.', mt_mod: 'Continúa en el mismo panel con el siguiente módulo.', mt_may: 'Último módulo del panel eléctrico.',
+  rec_guiado: 'Sube al carrito desde la plataforma de salida. Durante el recorrido puedes pausar y cambiar de cámara sin reiniciar.',
+  rec_refl: 'Responde las preguntas en la consola del circuito. Piensa en lo que viste en los tramos que suben y bajan.',
+  nuc_val: 'Valida la serie con ayuda de la tabla. Puedes consultar la bitácora antes de realizar el cálculo.', nuc_final: 'Es la verificación final: sin pistas, pero la bitácora sigue disponible.',
+  historial: 'El historial restringido está en el pedestal central del núcleo.',
+};
+const ZONA_TIP: Record<string, string> = {
+  atrio: 'Atrio central. Desde aquí se llega a todas las áreas. El tablero muestra los registros recuperados.',
+  archivo: 'Archivo subterráneo. Las terminales están en la pared norte; los indicadores superiores se encienden con cada registro recuperado.',
+  laboratorio: 'Laboratorio de calibración. La mesa de trazado está en el centro; el tablero tridimensional reflejará los puntos que coloques.',
+  camara: 'Cámara hidráulica. La consola controla los depósitos: cada cambio de nivel se verá en el agua y en la gráfica.',
+  mantenimiento: 'Zona de mantenimiento. El panel eléctrico responde a tu progreso con interruptores, pistones y engranajes.',
+  hangar: 'Hangar experimental. El carrito espera en la plataforma de salida; los sensores muestran la altura de cada registro.',
+  nucleo: 'Núcleo de control. El holograma central se ilumina con los registros que has recuperado.',
+};
+const DESBLOQUEO: Record<number, string> = {
+  1: 'Has recuperado los registros. Regresa al atrio para continuar: se ha desbloqueado el laboratorio de calibración.',
+  2: 'Gráfica reconstruida. Se ha desbloqueado la cámara hidráulica: baja de nuevo al archivo y sigue el pasillo.',
+  3: 'Experimentos completados. Se ha desbloqueado la zona de mantenimiento, al fondo de la cámara hidráulica.',
+  4: 'Alimentación restaurada. Se han desbloqueado el hangar y el acceso industrial: el circuito ya puede usarse.',
+  5: 'Recorrido completado. Se ha desbloqueado el núcleo de control, en la galería superior del atrio.',
+  6: 'Verificación completada. El historial restringido ya está disponible en el núcleo.',
+};
+const mdl = (d: number) => (d < 10 ? Math.max(1, Math.round(d)) : Math.round(d / 5) * 5);
+
+/** Dirección de un punto respecto a la cámara (frente, derecha, izquierda o detrás). */
+export function direccionRelativa(pos: { x: number; z: number }, camYaw: number, obj: { x: number; z: number }): string {
+  const fx = -Math.sin(camYaw), fz = -Math.cos(camYaw), rx = Math.cos(camYaw), rz = -Math.sin(camYaw);
+  const dx = obj.x - pos.x, dz = obj.z - pos.z, l = Math.hypot(dx, dz) || 1;
+  const a = Math.atan2((rx * dx + rz * dz) / l, (fx * dx + fz * dz) / l); // 0 = frente, + = derecha
+  if (Math.abs(a) < 0.6) return 'frente a ti'; if (a >= 0.6 && a <= 2.3) return 'a tu derecha'; if (a <= -0.6 && a >= -2.3) return 'a tu izquierda'; return 'detrás de ti';
+}
+
+export class AsistenteVoz {
+  private t = 0; private tUlt = -99; private tProg = 0; private recordados = 0; private ultClave = ''; private mejor = 1e9; private tObjetivo = -1;
+  private dichos = new Map<string, number>(); private zonasVistas = new Set<string>(); private ultima = '';
+  private intro = new Set<string>();
+
+  constructor(private estado: Estado, private plano: Plano, private voces: Voces, private mostrar: (t: string) => void) {}
+  private get aj() { return this.estado.p.ajustes; }
+  reiniciar(): void { this.dichos.clear(); this.zonasVistas.clear(); this.intro.clear(); this.ultClave = ''; this.recordados = 0; this.mejor = 1e9; this.tUlt = -99; this.tProg = this.t; this.tObjetivo = -1; }
+
+  private nombreZona(id: string): string { return this.plano.zonas.find((z) => z.id === id)?.nombre ?? id; }
+
+  /** Instrucción actual, calculada con la posición y la orientación reales. */
+  texto(c: CtxVoz): string {
+    const e = this.estado; if (e.flag('epilogo')) return 'Has completado la investigación. Explora libremente o revisa tu informe en el menú de pausa.';
+    const o = objetivoActual(e), it = this.plano.interactivos.find((i) => i.id === o.objetivoId), nombre = it?.nombre ?? 'el objetivo';
+    const p = c.pos, g = c.guia, dist = it ? Math.hypot(it.x - p.x, it.z - p.z) : 99, dy = it ? it.y - p.y : 0;
+    if (it && dist < it.r && Math.abs(dy) < 2.4) return `Estás junto a ${nombre}. Pulsa Interactuar. ${COMO_USAR[o.clave] ?? ''}`.trim();
+    const guiaOn = this.aj.guiaNavegacion;
+    if (c.zonaId === o.zona && it) {
+      const sig = g.puntoAdelante(), dir = direccionRelativa(p, p.camYaw, sig && guiaOn && dist > 4 ? sig : it);
+      const nivel = Math.abs(dy) > 1.8 ? (dy > 0 ? ' Debes subir de nivel.' : ' Debes bajar de nivel.') : '';
+      return `${nombre} está ${dir}, a unos ${mdl(dist)} metros.${nivel} ${g.indicacion === 'ascensor' ? 'Usa el ascensor panorámico.' : ''}`.trim();
+    }
+    const destino = this.nombreZona(o.zona);
+    if (!guiaOn) return `Dirígete a ${destino}. La línea guía está desactivada: puedes activarla en Configuración o consultar el mapa con la tecla M.`;
+    if (g.bloqueada) return `Ahora mismo no encuentro una ruta abierta hacia ${destino}. Consulta el mapa con la tecla M o la bitácora.`;
+    const ind = g.indicacion === 'ascensor' ? ' Toma el ascensor panorámico del atrio.' : g.indicacion === 'escalera-sube' ? ' Sube por la escalera.' : g.indicacion === 'escalera-baja' ? ' Baja por la escalera.' : '';
+    const sig = g.puntoAdelante(), dir = sig ? ` La ruta continúa ${direccionRelativa(p, p.camYaw, sig)}.` : '';
+    return `Sigue la ruta iluminada hasta ${destino}, donde está ${nombre}.${ind}${dir}`;
+  }
+
+  private puede(texto: string, forzar: boolean): boolean {
+    if (forzar) return true; if (!this.aj.vozAsistente) return false;
+    if (this.t - this.tUlt < 12) return false; const prev = this.dichos.get(texto); return !(prev !== undefined && this.t - prev < 90);
+  }
+  private decir(texto: string, forzar = false): boolean {
+    if (!texto || !this.puede(texto, forzar)) return false;
+    this.tUlt = this.t; this.dichos.set(texto, this.t); this.ultima = texto; void this.voces.decirAsistente(texto, { forzar }); return true;
+  }
+  /** Botón «¿Qué debo hacer?»: repite (recalculada) la indicación actual; siempre muestra el texto, aunque la voz esté desactivada. */
+  repetir(c: CtxVoz): void {
+    const t = this.texto(c); this.ultima = t; this.tProg = this.t;
+    if (this.aj.vozAsistente && !this.voces.ocupadoNarrador) { this.tUlt = this.t; void this.voces.decirAsistente(t, { forzar: true }); } else this.mostrar(t);
+  }
+  get ultimaIndicacion(): string { return this.ultima; }
+
+  /** Cuándo se completó una actividad: cómo continuar o qué se desbloqueó. */
+  alCompletarActividad(capNuevo: number | null, c: () => CtxVoz): void {
+    this.tProg = this.t; this.recordados = 0; this.mejor = 1e9;
+    setTimeout(() => {
+      if (capNuevo && DESBLOQUEO[capNuevo]) { this.decir(DESBLOQUEO[capNuevo]!, true); return; }
+      const o = objetivoActual(this.estado), cx = c(), sigue = o.zona === cx.zonaId;
+      this.decir(sigue ? `Bien hecho. Ahora, ${o.texto.charAt(0).toLowerCase()}${o.texto.slice(1)}` : `Actividad completada. Siguiente: ${o.texto.charAt(0).toLowerCase()}${o.texto.slice(1)}`, true);
+    }, 900);
+  }
+  alDesbloquear(texto: string): void { this.decir(texto, true); }
+  alEntrarZona(id: string): void {
+    if (this.zonasVistas.has(id)) return; this.zonasVistas.add(id);
+    const tip = ZONA_TIP[id]; if (tip && this.t > 4) this.decir(tip);
+  }
+
+  actualizar(dt: number, c: CtxVoz): void {
+    this.t += dt;
+    if (c.modo !== 'explorar') { this.tProg = this.t; return; }
+    const o = objetivoActual(this.estado);
+    if (o.clave !== this.ultClave) { // el objetivo cambió: indicación nueva (y cómo usar el mecanismo la primera vez)
+      this.ultClave = o.clave; this.tProg = this.t; this.recordados = 0; this.mejor = 1e9; this.tObjetivo = this.t;
+    }
+    // indicación inicial del objetivo (1,8 s después de cambiar, sin pisar mensajes recientes)
+    if (this.tObjetivo >= 0 && this.t - this.tObjetivo > 1.8 && this.t - this.tUlt > 8) {
+      this.tObjetivo = -1; const t = this.texto(c); this.decir(t);
+    }
+    // cómo usar un mecanismo nuevo: al llegar a él por primera vez
+    const it = this.plano.interactivos.find((i) => i.id === o.objetivoId);
+    if (it && Math.hypot(it.x - c.pos.x, it.z - c.pos.z) < it.r + 1 && !this.intro.has(o.clave) && COMO_USAR[o.clave]) { this.intro.add(o.clave); this.decir(`Has llegado a ${it.nombre}. ${COMO_USAR[o.clave]}`); }
+    // progreso = acercarse al objetivo (ruta restante si hay guía; distancia directa si no)
+    const d = c.guia.restante > 0 ? c.guia.restante : (it ? Math.hypot(it.x - c.pos.x, it.z - c.pos.z) : 0);
+    if (d < this.mejor - 3) { this.mejor = d; this.tProg = this.t; }
+    // recordatorios espaciados: máximo 3 por objetivo, cada vez más tarde
+    if (this.aj.recordatorios && this.recordados < 3 && this.t - this.tProg > 50 + 30 * this.recordados) {
+      this.recordados++; this.tProg = this.t;
+      const base = this.texto(c);
+      this.decir(this.recordados === 3 ? 'Si necesitas ayuda, abre la bitácora, el mapa con la tecla M, o pulsa el botón «¿Qué debo hacer?».' : base, false);
+    }
+  }
+}

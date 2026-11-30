@@ -1,5 +1,6 @@
 import type { Estado } from '../core/Estado';
 import { leerNumero } from '../pedagogy/Retos';
+import { Bus } from '../core/Bus';
 import { h, mezclar } from './Dom';
 
 /**
@@ -70,6 +71,7 @@ export function abrirAsistente(ctx: CtxAsistente, actId: string, titulo: string,
       }
       const r = p.verificar();
       est.intento(actId, p.id, r.ok);
+      Bus.emit({ t: 'paso', act: actId, paso: p.id, ok: r.ok });
       if (op.ocultarResultado) { mostrarFb('info', r.msg); }
       else mostrarFb(r.ok ? 'ok' : 'mal', `<b>${r.ok ? '✔ Correcto.' : '✖ Aún no.'}</b> ${r.msg}`);
       ctx.sonido(r.ok ? 'ok' : 'mal');
@@ -104,10 +106,19 @@ export function multiple(host: HTMLElement, nombre: string, items: string[], alC
 }
 
 /** Campo numérico con coma decimal. */
-export function campoNumero(host: HTMLElement, etiqueta: string, unidad = '', ayuda = ''): { valor: () => number | null; texto: () => string } {
-  const inp = h('input', { type: 'text', inputmode: 'decimal', autocomplete: 'off', class: 'campo', 'aria-label': etiqueta, placeholder: '0,0' });
-  host.append(h('label', { class: 'campo-num' }, h('span', null, etiqueta), h('span', { class: 'entrada' }, inp, unidad ? h('b', null, unidad) : null), ayuda ? h('small', null, ayuda) : null));
-  return { valor: () => leerNumero((inp as HTMLInputElement).value), texto: () => (inp as HTMLInputElement).value };
+export function campoNumero(host: HTMLElement, etiqueta: string, unidad = '', ayuda = '', reg?: { min: number; max: number; paso: number }): { valor: () => number | null; texto: () => string } {
+  const inp = h('input', { type: 'text', inputmode: 'decimal', autocomplete: 'off', class: 'campo', 'aria-label': etiqueta, placeholder: '0,0' }) as HTMLInputElement;
+  const lleno: Node[] = [h('span', null, etiqueta), h('span', { class: 'entrada' }, inp, unidad ? h('b', null, unidad) : null)];
+  if (reg) {
+    // regulador opcional: mover el control solo prepara el valor; el intento se cuenta al «Comprobar»
+    const rg = h('input', { type: 'range', min: reg.min, max: reg.max, step: reg.paso, value: reg.min, class: 'rango', 'aria-label': `${etiqueta} (regulador)`, 'data-unidad': unidad }) as HTMLInputElement;
+    rg.addEventListener('input', () => { inp.value = String(Number(rg.value)).replace('.', ','); });
+    inp.addEventListener('input', () => { const v = leerNumero(inp.value); if (v !== null) rg.value = String(Math.max(reg.min, Math.min(reg.max, v))); });
+    lleno.push(rg);
+  }
+  if (ayuda) lleno.push(h('small', null, ayuda));
+  host.append(h('div', { class: 'campo-num' }, ...lleno));
+  return { valor: () => leerNumero(inp.value), texto: () => inp.value };
 }
 
 /** Selector desplegable accesible (select nativo). */

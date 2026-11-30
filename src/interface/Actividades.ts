@@ -3,6 +3,7 @@ import { DATASET_DISENO, SERIE_DIAGNOSTICO, SERIE_FINAL, SERIE_MANTENIMIENTO, ty
 import { pchipEvaluar, pchipPendientes } from '../coaster/Pchip';
 import { calcular, formatear } from '../pedagogy/MathEngine';
 import { generarRetos, verificarReto, type Reto, type Habilidad } from '../pedagogy/Retos';
+import { Bus } from '../core/Bus';
 import { abrirAsistente, campoNumero, multiple, opciones, ordenar, selector, textoLibre, type CtxAsistente, type Paso } from './Asistente';
 import { h, esc } from './Dom';
 import { geometria, svgGrafica, tablaHtml } from './Graficas';
@@ -98,7 +99,7 @@ export function arComparar(ctx: Ctx): Paso[] {
     {
       id: 'valor', titulo: 'Corregir con la tabla', seccion: 'datos',
       intro: `Según la <b>tabla</b>, ¿qué nivel corresponde al día <b>${dias[bad]}</b>? Escríbelo para corregir la representación.`,
-      render: (host) => { host.innerHTML = vistaDatos(); num = campoNumero(host, `Nivel registrado el ${dias[bad]}`, 'm', 'Usa coma decimal.'); },
+      render: (host) => { host.innerHTML = vistaDatos(); num = campoNumero(host, `Nivel registrado el ${dias[bad]}`, 'm', 'Usa el regulador (de 2,0 a 4,0 m) o escribe el valor con coma decimal.', { min: 2, max: 4, paso: 0.1 }); },
       verificar: () => {
         const v = num.valor(); if (v === null) return { ok: false, msg: 'Escribe un número, por ejemplo 3,5.' };
         if (Math.abs(v - R[bad]!.nivel) < 0.051) { ctx.estado.evidencia('ar_cmp', 'discrepancia', `${dias[bad]}: gráfica ${f(vals[bad]!)} m, tabla ${f(R[bad]!.nivel)} m`); return { ok: true, msg: `La tabla manda: el punto debía estar en ${f(R[bad]!.nivel)} m, no en ${f(vals[bad]!)} m. Discrepancia registrada: la gráfica antigua no era fiable.` }; }
@@ -198,7 +199,7 @@ export function labMesa(ctx: Ctx): Paso[] {
       render: (host) => {
         let dia = 0; const plot = h('div', { class: 'plot' }), chips = h('div', { class: 'chips' }), tab = h('div', { class: 'datos-ref' });
         const num = h('input', { class: 'campo corto', type: 'text', inputmode: 'decimal', 'aria-label': 'Valor del día seleccionado', placeholder: '0,0' }) as HTMLInputElement;
-        const fijar = (v: number) => { mia[dia] = Math.max(2, Math.min(4, Math.round(v * 10) / 10)); pintar(); };
+        const fijar = (v: number) => { mia[dia] = Math.max(2, Math.min(4, Math.round(v * 10) / 10)); Bus.emit({ t: 'punto', dia, nivel: mia[dia]! }); pintar(); };
         const pintar = () => {
           plot.innerHTML = svgGrafica({ ds, valores: mia, yMin: 2, yMax: 4, resaltar: [dia], sonda: { t: dia, nivel: mia[dia] ?? 2, registrado: mia[dia] !== null }, titulo: 'Plano de calibración' });
           chips.innerHTML = ''; dias.forEach((dd, i) => chips.append(h('button', { type: 'button', class: `chip ${i === dia ? 'sel' : ''} ${mia[i] !== null ? 'hecho' : ''}`, onclick: () => { dia = i; pintar(); } }, dd.slice(0, 3))));

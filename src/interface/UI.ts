@@ -7,13 +7,20 @@ import type { Plano } from '../world/Plano';
 import { h, $, esc } from './Dom';
 import { svgGrafica } from './Graficas';
 import { instalarIconos } from './Iconos';
+import { abrirPanelPruebas, type AccPruebas } from './PanelPruebas';
+import { PERFILES, grafico, resolverGrafico, type Calidad } from '../engine/Perfiles';
+import { CANALES_AUDIO, type CanalAudio } from '../core/Estado';
+import type { Voces } from '../engine/Voces';
 
 /** Interfaz: HUD, menús, mapa, configuración, datos, informe y documentos (Doc. 3). Integrada con el mundo, no una web convencional. */
 export interface AccionesUI {
   nueva: () => void; continuar: () => void; bitacora: (s?: string) => void; reanudar: () => void; volverMenu: () => void; aplicarAjustes: () => void;
   leerDoc: (id: string) => void; clic: () => void; importar: (json: string) => string | null; reiniciar: () => void; guardar: () => boolean;
   nodoNivel: (n: number) => string; salirRide: () => void; modo2d: () => void; guia: () => void; camara: () => void;
+  pruebas?: () => void; ayuda?: () => void; salirPruebas?: () => void; pausa3D?: (v: boolean) => void;
 }
+/** Centro de conocimiento (interface/Centro.ts): lo registra main.ts. */
+export interface CentroLike { abrir: (op?: { alCerrar?: () => void }) => void; abierto: boolean }
 
 const NIVEL_ZONA: Record<string, number> = { exterior: 0, vestibulo: 0, atrio: 0, laboratorio: 0, hangar: 0, archivo: -1, camara: -1, mantenimiento: -1, nucleo: 1 };
 const PUERTA_ZONA: Record<string, string> = { archivo: 'diag', laboratorio: 'ch1', camara: 'ch2', mantenimiento: 'ch3', hangar: 'ch4', nucleo: 'ch5' };
@@ -25,6 +32,7 @@ export class UI {
   private subT: ReturnType<typeof setTimeout> | null = null;
   private toastT: ReturnType<typeof setTimeout> | null = null;
   panelAbierto = false;
+  voces?: Voces; centro?: CentroLike;
 
   constructor(readonly estado: Estado, readonly plano: Plano, readonly a: AccionesUI) {
     this.root = $('ui');
@@ -40,10 +48,16 @@ export class UI {
     e.bCam = b('b-camx', '🎥', 'Primera / tercera persona (V)'); e.bCam.onclick = () => { a.clic(); a.camara(); };
     e.bNodo = b('b-nodo', '🤖', 'NODO-7 (ayuda opcional)'); e.bNodo.style.display = 'none';
     e.zonaEtq = h('div', { id: 'zona-etq' });
+    e.bAyuda = h('button', { id: 'b-ayuda', class: 'btn sec ayuda', type: 'button', 'aria-label': '¿Qué debo hacer?' }, '❓ ¿Qué debo hacer?');
+    e.bCentro = b('b-centro', '📚', 'Centro de conocimiento'); e.bFs = b('b-fs', '⛶', 'Pantalla completa');
     e.prompt = h('div', { id: 'prompt', hidden: true });
     e.hud = h('div', { id: 'hud', hidden: true },
       h('div', { id: 'obj', class: 'caja' }, h('small', null, 'OBJETIVO'), e.objT, e.objZ),
       h('div', { id: 'der' }, e.prog, e.bGuia, e.bCam, b('b-mapa', '🗺', 'Mapa (M)', 'ib'), b('b-bit', '📖', 'Bitácora (B)', 'ib'), e.bNodo, b('b-pausa', '⏸', 'Pausa (Esc)', 'ib')), e.zonaEtq, e.prompt);
+    e.hud.querySelector('#obj')!.append(e.bAyuda); e.hud.querySelector('#der')!.append(e.bCentro, e.bFs);
+    e.subAs = h('div', { id: 'sub-as', hidden: true, 'aria-live': 'polite' }, h('b', null, 'ASISTENTE'), h('span'));
+    e.dbg = h('div', { id: 'dbg', hidden: true });
+    e.pruebasInd = h('div', { id: 'pruebas-ind', hidden: true }, h('span', null, '🧪 Modo de pruebas activo'), h('button', { class: 'btn sec', type: 'button', onclick: () => a.pruebas?.() }, 'Herramientas'), h('button', { class: 'btn pri', type: 'button', onclick: () => a.salirPruebas?.() }, 'Salir'));
     // HUD del recorrido
     e.rVel = h('b', { id: 'r-vel' }, '0,0 m/s'); e.rEstado = h('span', { id: 'r-estado' }); e.rGraf = h('div', { id: 'r-graf', 'aria-label': 'Gráfica compacta' }); e.rLect = h('div', { id: 'r-lect' });
     e.rPausa = b('r-pausa', '⏸', 'Pausar / reanudar', 'ib'); e.rCam = b('r-cam', '🎥', 'Cambiar cámara (C)', 'ib txt'); e.rRep = b('r-rep', '↺', 'Repetir recorrido', 'ib'); e.rSalir = b('r-salir', '⏏', 'Salir del carrito', 'ib');
@@ -54,7 +68,7 @@ export class UI {
     e.subQ = h('b'); e.subT = h('span');
     e.sub = h('div', { id: 'sub', hidden: true, 'aria-live': 'polite' }, e.subQ, e.subT);
     e.cineTitulo = h('div', { id: 'cine-titulo' });
-    e.omitir = h('button', { id: 'omitir', class: 'btn sec', type: 'button' }, 'Omitir ⏭');
+    e.omitir = h('button', { id: 'omitir', class: 'btn sec', type: 'button', 'aria-label': 'Saltar cinemática' }, 'Saltar cinemática ⏭');
     e.cine = h('div', { id: 'cine', hidden: true }, h('div', { class: 'barra sup' }), h('div', { class: 'barra inf' }), e.cineTitulo, e.omitir);
     e.fundido = h('div', { id: 'fundido' });
     e.toast = h('div', { id: 'toast', role: 'status' });
@@ -63,7 +77,8 @@ export class UI {
     e.menu = h('div', { id: 'menu', hidden: true });
     e.carga = h('div', { id: 'carga' }, h('div', { class: 'carga-cont' }, h('div', { class: 'logo' }, 'CES-07'), h('p', null, 'Preparando el Centro Experimental Sinú…'), h('div', { class: 'progreso' }, h('i', { id: 'carga-barra' })), h('small', { id: 'carga-txt' }, 'Cargando atrio central')));
     instalarIconos(this.root);
-    this.root.append(e.hud, e.tactil, e.ride, e.sub, e.cine, e.fundido, this.capas, e.menu, e.orient, e.toast, e.carga);
+    this.root.append(e.hud, e.tactil, e.ride, e.sub, e.subAs, e.dbg, e.pruebasInd, e.cine, e.fundido, this.capas, e.menu, e.orient, e.toast, e.carga);
+    e.bCentro!.onclick = () => { a.clic(); this.contenidos(); }; e.bFs!.onclick = () => { a.clic(); this.pantallaCompleta(); };
     $('b-mapa').onclick = () => { a.clic(); this.mapa(); }; $('b-bit').onclick = () => { a.clic(); a.bitacora(); }; $('b-pausa').onclick = () => { a.clic(); this.pausa(); };
   }
 
@@ -81,6 +96,15 @@ export class UI {
     if (this.subT) clearTimeout(this.subT); if (ms) this.subT = setTimeout(() => { this.els.sub!.hidden = true; }, ms);
   }
   ocultarSub(): void { this.els.sub!.hidden = true; }
+  /** Subtítulos por canal: narrador (grande, centrado) y asistente (compacto, con identificación visual propia). */
+  subtituloCanal(canal: 'narrador' | 'asistente', quien: string, texto: string | null): void {
+    if (canal === 'narrador') { if (texto === null) this.els.sub!.hidden = true; else this.subtitulo(quien, texto, 0, true); return; }
+    const el = this.els.subAs!; if (texto === null) { el.hidden = true; return; }
+    el.hidden = false; (el.lastElementChild as HTMLElement).textContent = texto; (el.firstElementChild as HTMLElement).textContent = quien.toUpperCase();
+  }
+  pruebasInd(v: boolean): void { this.els.pruebasInd!.hidden = !v; document.body.classList.toggle('en-pruebas', v); }
+  panelPruebas(acc: AccPruebas): void { abrirPanelPruebas((t, c, b, cls) => this.panel(t, c, b, cls), acc); }
+  cerrarPaneles(): void { this.capas.innerHTML = ''; this.panelAbierto = false; }
   toast(t: string, ms = 3200): void { const e = this.els.toast!; e.textContent = t; e.classList.add('v'); if (this.toastT) clearTimeout(this.toastT); this.toastT = setTimeout(() => e.classList.remove('v'), ms); }
   fundido(o: number, ms = 600): void { const f = this.els.fundido!; f.style.transition = `opacity ${ms}ms`; f.style.opacity = String(o); }
   cargaProgreso(p: number, txt: string): void { ($('carga-barra') as HTMLElement).style.width = `${p * 100}%`; $('carga-txt').textContent = txt; }
@@ -97,7 +121,7 @@ export class UI {
     const cuerpo = h('div', { class: 'cuerpo' }); if (typeof contenido === 'string') cuerpo.innerHTML = contenido; else cuerpo.append(contenido);
     const cerrar = () => { capa.remove(); this.panelAbierto = this.capas.querySelector('.capa') !== null; };
     const capa = h('div', { class: 'capa' }, h('section', { class: `panel ${cls}`, role: 'dialog', 'aria-modal': 'true', 'aria-label': titulo },
-      h('header', { class: 'cab' }, h('div', null, h('h2', null, titulo)), h('button', { class: 'cerrar', type: 'button', 'aria-label': 'Cerrar', onclick: cerrar }, '✕')),
+      h('header', { class: 'cab' }, h('div', null, h('h2', null, titulo)), this.pantallaCompletaDisponible ? h('button', { class: 'cerrar fs', type: 'button', 'aria-label': 'Pantalla completa', title: 'Pantalla completa', onclick: () => { this.a.clic(); this.pantallaCompleta(); } }, '⛶') : null, h('button', { class: 'cerrar', type: 'button', 'aria-label': 'Cerrar', onclick: cerrar }, '✕')),
       cuerpo, h('footer', { class: 'pie' }, ...botones, h('button', { class: 'btn pri', type: 'button', onclick: cerrar }, 'Cerrar'))));
     this.capas.appendChild(capa);
     return { cerrar, el: cuerpo };
@@ -109,7 +133,7 @@ export class UI {
     let p: { cerrar: () => void; el: HTMLElement };
     const wrap = h('div', { class: 'menu-lista' },
       btn('▶ Continuar', () => { p.cerrar(); a.reanudar(); }), btn('📖 Bitácora', () => a.bitacora()), btn('🗺 Mapa', () => this.mapa()), btn('📂 Documentos y pistas', () => this.documentos()),
-      btn('📊 Informe', () => this.informe()), btn('⚙ Configuración', () => this.config()), btn('💾 Datos y respaldo', () => this.datos()), btn('🏠 Volver al menú', () => { p.cerrar(); a.volverMenu(); }));
+      btn('📊 Informe', () => this.informe()), btn('📚 Centro de conocimiento', () => this.contenidos()), btn('⛶ Pantalla completa', () => this.pantallaCompleta()), btn('⚙ Configuración', () => this.config()), btn('💾 Datos y respaldo', () => this.datos()), btn('🏠 Volver al menú', () => { p.cerrar(); a.volverMenu(); }));
     p = this.panel('Pausa', wrap, [], 'pausa'); p.el.parentElement?.querySelector('.btn.pri')?.addEventListener('click', () => a.reanudar());
   }
 
@@ -117,7 +141,7 @@ export class UI {
     const m = this.els.menu!, a = this.a; m.hidden = false; m.innerHTML = '';
     const btn = (t: string, f: () => void, cls = 'btn menu-b', dis = false) => h('button', { class: cls, type: 'button', disabled: dis || null, onclick: () => { a.clic(); f(); } }, t);
     const hay = this.estado.hayProgreso;
-    const nueva = () => { if (hay && !confirm('Se perderá el progreso guardado. ¿Empezar una nueva investigación?')) return; this.cerrarMenu(a.nueva); };
+    const nueva = () => { this.fsEntrar(); if (hay && !confirm('Se perderá el progreso guardado. ¿Empezar una nueva investigación?')) return; this.cerrarMenu(a.nueva); };
     if (this.pantallaCompletaDisponible) m.append(
       h('button', { class: 'ib menu-fs', type: 'button', 'aria-label': 'Pantalla completa', title: 'Pantalla completa', onclick: () => { a.clic(); this.pantallaCompleta(); } }, '⛶'));
     m.append(
@@ -125,30 +149,32 @@ export class UI {
         h('div', { class: 'titulo' }, h('small', null, 'CENTRO EXPERIMENTAL SINÚ · CES-07'), h('h1', null, 'SINÚ QUEST'), h('p', null, 'El misterio de los siete registros')),
         aviso ? h('p', { class: 'h2d-aviso' }, '⚠ ', aviso) : null,
         h('div', { class: 'menu-lista' },
-          btn(!listo ? 'Preparando el centro…' : hay ? '▶ Continuar' : '▶ Iniciar', () => this.cerrarMenu(hay ? a.continuar : a.nueva), 'btn menu-b pri', !listo),
+          btn(!listo ? 'Preparando el centro…' : hay ? '▶ Continuar' : '▶ Iniciar', () => { this.fsEntrar(); this.cerrarMenu(hay ? a.continuar : a.nueva); }, 'btn menu-b pri', !listo),
           btn('📚 Contenidos', () => this.contenidos()), btn('⚙ Configuración', () => this.config()), btn('ℹ Créditos', () => this.creditos()),
           hay && listo ? btn('Nueva investigación', nueva, 'btn menu-b ter') : null),
         h('small', { class: 'pie-menu' }, `Datos simulados con fines educativos. Guardado: ${this.estado.store.status === 'persistente' ? 'persistente en este navegador' : 'solo esta sesión (usa «Datos» → «Exportar respaldo»)'}.`)));
   }
 
-  /** «Contenidos»: bitácora, actividades en 2D, documentos, informe y datos, sin entrar al mundo 3D. */
+  /** «Contenidos»: Centro de conocimiento del CES-07 (portada, biblioteca, lecciones, vídeos, lecturas, simuladores, glosario…). Pausa el 3D mientras está abierto. */
   contenidos(): void {
-    const a = this.a; let p: { cerrar: () => void; el: HTMLElement };
-    const fila = (ico: string, t: string, d: string, f: () => void) => h('button', { class: 'btn menu-b fila-cont', type: 'button', onclick: () => { a.clic(); f(); } }, h('span', { class: 'fc-t' }, `${ico} ${t}`), h('small', null, d));
-    p = this.panel('Contenidos', h('div', { class: 'menu-lista' },
-      fila('📖', 'Bitácora', 'Libro interactivo: conceptos, fórmulas, ejemplos resueltos y gráficas.', () => a.bitacora()),
-      fila('▦', 'Modo 2D · actividades', 'Todas las actividades y la historia sin el mundo 3D (ideal en equipos modestos).', () => { p.cerrar(); a.modo2d(); }),
-      fila('📄', 'Documentos y pistas', 'Lo que has encontrado en la investigación.', () => this.documentos()),
-      fila('📊', 'Informe de desempeño', 'Resumen para ti y para tu docente.', () => this.informe()),
-      fila('💾', 'Datos y respaldo', 'Guardar, exportar, importar o reiniciar.', () => this.datos())));
+    const a = this.a;
+    if (this.centro) { if (this.centro.abierto) return; a.pausa3D?.(true); this.centro.abrir({ alCerrar: () => a.pausa3D?.(false) }); return; }
+    this.panel('Contenidos', h('p', null, 'El centro de conocimiento no está disponible en esta sesión.'));
   }
 
+  /** Alterna la pantalla completa (botón visible en menú, pausa, contenidos, 2D y configuración). */
   pantallaCompleta(): void {
-    const d = document as Document & { webkitFullscreenElement?: Element; webkitExitFullscreen?: () => void }, r = document.documentElement as HTMLElement & { webkitRequestFullscreen?: () => Promise<void> };
+    const d = document as Document & { webkitFullscreenElement?: Element; webkitExitFullscreen?: () => void };
+    try { if (d.fullscreenElement || d.webkitFullscreenElement) void (d.exitFullscreen?.() ?? d.webkitExitFullscreen?.()); else this.fsEntrar(false); } catch { this.toast('Pantalla completa no disponible en este navegador.'); }
+  }
+  /** Solicita la pantalla completa SIN esperar nada (debe llamarse dentro del gesto del usuario). Si falla, el juego sigue normalmente. */
+  fsEntrar(bloquearHorizontal = true): void {
+    const d = document as Document & { webkitFullscreenElement?: Element }, r = document.documentElement as HTMLElement & { webkitRequestFullscreen?: () => Promise<void> };
+    if (d.fullscreenElement || d.webkitFullscreenElement) return;
     try {
-      if (d.fullscreenElement || d.webkitFullscreenElement) { void (d.exitFullscreen?.() ?? d.webkitExitFullscreen?.()); }
-      else { const p = r.requestFullscreen?.() ?? r.webkitRequestFullscreen?.(); void p?.catch?.(() => this.toast('Tu navegador no permitió la pantalla completa.')); const o = screen.orientation as ScreenOrientation & { lock?: (t: string) => Promise<void> }; if (this.estado.p.ajustes.zurdo !== undefined) void o?.lock?.('landscape')?.catch(() => { /* no disponible */ }); }
-    } catch { this.toast('Pantalla completa no disponible en este navegador.'); }
+      const p = r.requestFullscreen?.({ navigationUI: 'hide' } as FullscreenOptions) ?? r.webkitRequestFullscreen?.();
+      void p?.then?.(() => { if (bloquearHorizontal) { const o = screen.orientation as ScreenOrientation & { lock?: (t: string) => Promise<void> }; void o?.lock?.('landscape')?.catch(() => { /* no disponible: el juego sigue */ }); } })?.catch?.(() => { /* rechazada: la opción manual sigue disponible */ });
+    } catch { /* sin pantalla completa */ }
   }
   get pantallaCompletaDisponible(): boolean { const d = document as Document & { webkitFullscreenEnabled?: boolean }; return !!(d.fullscreenEnabled || d.webkitFullscreenEnabled); }
   cerrarMenu(f?: () => void): void { this.els.menu!.hidden = true; f?.(); }
@@ -156,17 +182,45 @@ export class UI {
   creditos(): void { this.panel('Créditos', `<div class="documento">${CREDITOS.map((c) => `<p>${esc(c)}</p>`).join('')}</div>`); }
 
   config(): void {
-    const aj = this.estado.p.ajustes, a = this.a;
-    const cont = h('div', { class: 'config' });
+    const aj = this.estado.p.ajustes, a = this.a, cont = h('div', { class: 'config' });
     const cambiar = () => { this.estado.guardar(); a.aplicarAjustes(); };
     const check = (k: keyof Ajustes, txt: string, ayuda = '') => h('label', { class: 'fila-cfg' }, h('input', { type: 'checkbox', checked: aj[k] ? true : null, onchange: (e: Event) => { (aj as unknown as Record<string, unknown>)[k] = (e.target as HTMLInputElement).checked; cambiar(); } }), h('span', null, txt, ayuda ? h('small', null, ayuda) : null));
     const rango = (k: 'sensCamara' | 'sensJoystick' | 'tamBotones' | 'volumen', txt: string, min: number, max: number) => { const o = h('output', null, aj[k].toFixed(1)); return h('label', { class: 'fila-cfg col' }, h('span', null, txt, ' ', o), h('input', { type: 'range', min, max, step: 0.1, value: aj[k], oninput: (e: Event) => { aj[k] = Number((e.target as HTMLInputElement).value); o.textContent = aj[k].toFixed(1); cambiar(); } })); };
-    const cal = h('select', { class: 'campo', 'aria-label': 'Calidad gráfica', onchange: (e: Event) => { aj.calidad = (e.target as HTMLSelectElement).value as Ajustes['calidad']; cambiar(); } }, ...(['baja', 'media', 'alta'] as const).map((q) => h('option', { value: q, selected: aj.calidad === q ? true : null }, q === 'baja' ? 'Optimizada (celulares)' : q === 'media' ? 'Equilibrada' : 'Alta')));
-    cont.append(h('h3', null, 'Gráficos'), h('label', { class: 'fila-cfg col' }, h('span', null, 'Calidad (resolución de render, luces y lluvia)'), cal),
-      h('h3', null, 'Controles'), check('zurdo', 'Controles para zurdos', 'Intercambia el lado del joystick y de los botones.'), check('vibracion', 'Vibración al tocar botones'), rango('sensCamara', 'Sensibilidad de cámara', 0.4, 2.2), rango('sensJoystick', 'Sensibilidad del joystick', 0.5, 1.5), rango('tamBotones', 'Tamaño de los botones táctiles', 0.8, 1.5),
-      h('h3', null, 'Audio y accesibilidad'), rango('volumen', 'Volumen general', 0, 1), check('musica', 'Música ambiental'), check('efectos', 'Efectos de sonido'), check('subtitulos', 'Subtítulos'), check('movReducido', 'Reducir movimiento', 'Sin balanceo de cámara ni sacudidas; la bitácora cambia de página sin animación.'), check('contraste', 'Alto contraste'), check('textoGrande', 'Texto grande'),
-      h('h3', null, 'Navegación, asistente y recorrido'), check('guiaNavegacion', 'Línea guía hacia el objetivo', 'Muestra un camino luminoso en el suelo hacia el objetivo actual. Puedes activarla también con el botón de ruta del HUD o con G.'), check('nodoAyuda', 'Activar ayuda opcional de NODO-7', 'Silencioso: solo ofrece pistas en tres niveles cuando tú las pides.'), check('camaraPrimeraPersona', 'Iniciar el recorrido en primera persona'));
-    this.panel('Configuración', cont);
+    const sel = (txt: string, val: string, ops: Array<[string, string]>, f: (v: string) => void) => h('label', { class: 'fila-cfg col' }, h('span', null, txt), h('select', { class: 'campo', 'aria-label': txt, onchange: (e: Event) => f((e.target as HTMLSelectElement).value) }, ...ops.map(([v, t]) => h('option', { value: v, selected: v === val ? true : null }, t))));
+    const canalFila = (c: CanalAudio, txt: string) => {
+      const o = aj.audio[c], v = h('output', null, `${Math.round(o.vol * 100)}%`), voz = this.voces && (c === 'narrador' || c === 'asistente') ? this.voces : null;
+      return h('div', { class: 'fila-cfg canal' }, h('span', { class: 'canal-n' }, txt),
+        h('input', { type: 'range', min: 0, max: 1, step: 0.05, value: o.vol, 'aria-label': `Volumen · ${txt}`, oninput: (e: Event) => { o.vol = Number((e.target as HTMLInputElement).value); v.textContent = `${Math.round(o.vol * 100)}%`; cambiar(); } }), v,
+        h('label', { class: 'mudo' }, h('input', { type: 'checkbox', checked: o.mute ? true : null, onchange: (e: Event) => { o.mute = (e.target as HTMLInputElement).checked; cambiar(); } }), 'Silenciar'),
+        voz ? h('button', { class: 'btn sec mini', type: 'button', onclick: () => { void voz.probar(c as 'narrador' | 'asistente'); } }, 'Probar') : null,
+        voz ? h('button', { class: 'btn sec mini', type: 'button', onclick: () => { void voz.repetir(c as 'narrador' | 'asistente'); } }, 'Repetir') : null);
+    };
+    const pintar = () => {
+      cont.innerHTML = ''; const g = resolverGrafico(aj.calidad, aj.grafico), pf = PERFILES[aj.calidad];
+      const ajustarG = (f: () => void) => { f(); cambiar(); };
+      const add = (...xs: Array<Node | string | null>) => cont.append(...xs.filter((x): x is Node | string => x !== null));
+      add(h('h3', null, 'Gráficos'),
+        sel('Perfil gráfico (se aplica al instante, sin reiniciar la partida)', aj.calidad, (['baja', 'media', 'alta'] as Calidad[]).map((c) => [c, PERFILES[c].etiqueta]), (v) => { aj.calidad = v as Calidad; aj.grafico = grafico(v as Calidad); cambiar(); pintar(); }),
+        h('p', { class: 'nota' }, pf.desc, aj.calidad === 'alta' ? ' El modo Alto nunca se activa solo en Android.' : ''),
+        h('details', { class: 'avanzado' }, h('summary', null, 'Ajustes gráficos individuales'),
+          sel('Distancia de renderizado (habitaciones conectadas cargadas)', String(g.dist), [['1', 'Corta · habitaciones vecinas'], ['2', 'Media · vecinas de las vecinas'], ['3', 'Larga · toda la instalación']], (v) => ajustarG(() => { aj.grafico = { ...g, dist: Number(v) as 1 | 2 | 3 }; })),
+          h('label', { class: 'fila-cfg col' }, h('span', null, 'Resolución interna ', h('output', null, `${Math.round(g.res * 100)}%`)), h('input', { type: 'range', min: 0.5, max: 1.5, step: 0.05, value: g.res, 'aria-label': 'Resolución interna', onchange: (e: Event) => ajustarG(() => { aj.grafico = { ...g, res: Number((e.target as HTMLInputElement).value) }; pintar(); }) })),
+          sel('Sombras', g.sombras, [['off', 'Desactivadas'], ['baja', 'Simplificadas'], ['alta', 'Alta calidad']], (v) => ajustarG(() => { aj.grafico = { ...g, sombras: v as 'off' | 'baja' | 'alta' }; })),
+          sel('Efectos ambientales', String(g.efectos), [['0', 'Mínimos'], ['1', 'Moderados'], ['2', 'Completos']], (v) => ajustarG(() => { aj.grafico = { ...g, efectos: Number(v) as 0 | 1 | 2 }; })),
+          sel('Calidad de iluminación', String(g.luces), [['0', 'Simplificada (2 luces)'], ['1', 'Media (4 luces)'], ['2', 'Alta (6 luces)']], (v) => ajustarG(() => { aj.grafico = { ...g, luces: Number(v) as 0 | 1 | 2 }; }))),
+        h('h3', null, 'Controles'), check('zurdo', 'Controles para zurdos', 'Intercambia el lado del joystick y de los botones.'), check('vibracion', 'Vibración al tocar botones'), rango('sensCamara', 'Sensibilidad de cámara', 0.4, 2.2), rango('sensJoystick', 'Sensibilidad del joystick', 0.5, 1.5), rango('tamBotones', 'Tamaño de los botones táctiles', 0.8, 1.5),
+        sel('Teclado para escribir respuestas', aj.teclado ?? 'auto', [['auto', 'Automático: teclados propios en pantallas táctiles'], ['siempre', 'Siempre usar los teclados propios'], ['nativo', 'Teclado del sistema (accesibilidad)']], (v) => { aj.teclado = v as 'auto' | 'siempre' | 'nativo'; cambiar(); }),
+        h('h3', null, 'Audio, voces y accesibilidad'), rango('volumen', 'Volumen general', 0, 1), check('musica', 'Música ambiental'), check('efectos', 'Efectos de sonido'), check('subtitulos', 'Subtítulos del asistente y de los avisos', 'Los subtítulos de las cinemáticas siempre se muestran.'),
+        h('div', { class: 'canales' }, canalFila('narrador', 'Narrador'), canalFila('asistente', 'Asistente de voz'), canalFila('musica', 'Música'), canalFila('ambiente', 'Sonidos ambientales'), canalFila('efectos', 'Efectos de interacción'), canalFila('maquinaria', 'Maquinaria')),
+        h('p', { class: 'nota' }, this.voces?.resumen ?? 'Voces: sin información.'),
+        check('vozAsistente', 'Asistente de voz contextual', 'Indica qué hacer, adónde ir y cómo usar cada mecanismo. No resuelve las actividades.'), check('recordatorios', 'Recordatorios si tardo en avanzar'),
+        check('movReducido', 'Reducir movimiento', 'Sin balanceo de cámara ni sacudidas; la bitácora cambia de página sin animación.'), check('contraste', 'Alto contraste'), check('textoGrande', 'Texto grande'),
+        h('h3', null, 'Navegación, asistente visual y recorrido'), check('guiaNavegacion', 'Línea guía hacia el objetivo', 'Proyección luminosa en el suelo hacia el objetivo actual (respeta puertas y paredes). También con el botón de ruta del HUD o con G.'), check('nodoAyuda', 'Activar ayuda opcional de NODO-7', 'Acompañante visual y pistas en tres niveles cuando las pides; no es necesario para la asistencia por voz.'), check('camaraPrimeraPersona', 'Iniciar el recorrido en primera persona'),
+        this.pantallaCompletaDisponible ? h('button', { class: 'btn sec', type: 'button', onclick: () => { a.clic(); this.pantallaCompleta(); } }, '⛶ Pantalla completa') : null,
+        h('details', { class: 'avanzado' }, h('summary', null, 'Configuración avanzada'), h('p', { class: 'nota' }, 'Herramientas para docentes y desarrollo: probar cualquier capítulo sin completar la historia. Usa un progreso independiente y no altera la partida del estudiante.'),
+          h('button', { class: 'btn sec', type: 'button', onclick: () => { a.clic(); if (a.pruebas) a.pruebas(); else this.toast('El modo de pruebas requiere el mundo 3D.'); } }, '🧪 Modo de pruebas')));
+    };
+    pintar(); this.panel('Configuración', cont);
   }
 
   datos(): void {

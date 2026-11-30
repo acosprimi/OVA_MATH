@@ -6,10 +6,15 @@
 import { readFileSync, statSync } from 'node:fs';
 
 const NAMESPACES = [/^https?:\/\/www\.w3\.org\//];
+// Enlaces COMPLEMENTARIOS activados voluntariamente por la persona (vídeos, actividades y lecturas externas del Centro de conocimiento).
+// No son dependencias de ejecución: nada se solicita al iniciar y el OVA funciona sin ellos. Se listan aparte para que la auditoría los distinga.
+export const COMPLEMENTARIOS = [/^https?:\/\/(www\.)?(youtube(-nocookie)?\.com|youtu\.be)\//i, /^https?:\/\/(www\.|es\.)?(h5p\.org|educaplay\.com)\//i, /^https?:\/\/(www\.)?geogebra\.org\//i, /^https?:\/\/phet\.colorado\.edu\//i,
+  /^https?:\/\/es\.wikipedia\.org\//i, /^https?:\/\/(www\.)?(proyectodescartes\.org|apuntesmareaverde\.org\.es)\//i, /^https?:\/\/espanol\.libretexts\.org\//i];
 
 export function inspect(html) {
   const errors = [];
   const review = [];
+  const complementarios = [];
   const add = (list, msg) => { if (!list.includes(msg)) list.push(msg); };
 
   const isInline = (u) => /^(data:|blob:|#)/i.test(u.trim());
@@ -30,7 +35,8 @@ export function inspect(html) {
     }
   }
   for (const m of html.matchAll(/\b(?:https?|wss?|ftp):\/\/[^\s"'`<>)\\]+/gi)) {
-    if (!NAMESPACES.some((re) => re.test(m[0]))) add(review, `URL literal: ${m[0].slice(0, 90)}`);
+    if (NAMESPACES.some((re) => re.test(m[0]))) continue;
+    if (COMPLEMENTARIOS.some((re) => re.test(m[0]))) add(complementarios, m[0].slice(0, 110)); else add(review, `URL literal: ${m[0].slice(0, 90)}`);
   }
   const risky = [
     [/\bnew\s+Worker\s*\(/, 'new Worker('],
@@ -46,7 +52,7 @@ export function inspect(html) {
   ];
   for (const [re, label] of risky) if (re.test(html)) add(review, `Uso de ${label}`);
   if (/<script\b[^>]*type\s*=\s*["']?module/i.test(html)) add(review, 'Script type="module" (comprobar que abre en file:// del navegador objetivo)');
-  return { errors, review };
+  return { errors, review, complementarios };
 }
 
 const isMain = process.argv[1] && import.meta.url.endsWith(process.argv[1].split('/').pop());
@@ -54,12 +60,14 @@ if (isMain) {
   const file = process.argv[2];
   if (!file) { console.error('Uso: node scripts/check-standalone.mjs <archivo.html>'); process.exit(2); }
   const html = readFileSync(file, 'utf8');
-  const { errors, review } = inspect(html);
+  const { errors, review, complementarios } = inspect(html);
   console.log(`HTML: ${file}\nTamaño: ${(statSync(file).size / 1024).toFixed(1)} KiB`);
-  console.log(`Dependencias externas (ERROR): ${errors.length}`);
+  console.log(`Dependencias OBLIGATORIAS de ejecución (ERROR): ${errors.length}`);
   errors.forEach((e) => console.log('  - ' + e));
   console.log(`Patrones a revisar: ${review.length}`);
   review.forEach((e) => console.log('  - ' + e));
+  console.log(`Enlaces COMPLEMENTARIOS (requieren internet, se activan solo a petición; no bloquean nada): ${complementarios.length}`);
+  complementarios.forEach((e) => console.log('  · ' + e));
   console.log(errors.length ? 'Estado: FALLIDO' : 'Estado: SIN DEPENDENCIAS EXTERNAS ESTÁTICAS (no prueba offline)');
   process.exit(errors.length ? 1 : 0);
 }

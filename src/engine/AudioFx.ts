@@ -4,7 +4,9 @@
  */
 export class AudioFx {
   private ctx: AudioContext | null = null;
-  private master!: GainNode; private gAmb!: GainNode; private gMus!: GainNode; private gFx!: GainNode; private gLluvia!: GainNode; private gRiel!: GainNode;
+  private master!: GainNode; private gAmb!: GainNode; private gMus!: GainNode; private gFx!: GainNode; private gLluvia!: GainNode; private gRiel!: GainNode; private gMaq!: GainNode;
+  private ch: Record<string, number> = { musica: 1, ambiente: 1, efectos: 1, maquinaria: 1 }; private mu: Record<string, boolean> = {};
+  private k(n: string): number { return this.mu[n] ? 0 : (this.ch[n] ?? 1); }
   private buffer: AudioBuffer | null = null;
   estado: 'sin-activar' | 'activo' | 'no-disponible' = 'sin-activar';
   musica = true; efectos = true; volumen = 0.8;
@@ -29,7 +31,7 @@ export class AudioFx {
   private montar(): void {
     const c = this.ctx!;
     this.master = c.createGain(); this.master.gain.value = 0.8; this.master.connect(c.destination);
-    this.gAmb = c.createGain(); this.gMus = c.createGain(); this.gFx = c.createGain(); this.gLluvia = c.createGain(); this.gRiel = c.createGain();
+    this.gAmb = c.createGain(); this.gMus = c.createGain(); this.gFx = c.createGain(); this.gLluvia = c.createGain(); this.gRiel = c.createGain(); this.gMaq = c.createGain(); this.gMaq.gain.value = 0.5; this.gMaq.connect(this.master);
     this.gAmb.gain.value = 0.18; this.gMus.gain.value = 0.16; this.gFx.gain.value = 0.5; this.gLluvia.gain.value = 0.0; this.gRiel.gain.value = 0;
     [this.gAmb, this.gMus, this.gFx, this.gLluvia, this.gRiel].forEach((g) => g.connect(this.master));
     this.buffer = this.ruido();
@@ -47,16 +49,25 @@ export class AudioFx {
   private aplicar(): void {
     if (!this.ctx) return; const t = this.ctx.currentTime;
     this.master.gain.setTargetAtTime(this.volumen, t, 0.05);
-    this.gMus.gain.setTargetAtTime(this.musica ? 0.16 : 0, t, 0.3);
-    this.gFx.gain.setTargetAtTime(this.efectos ? 0.5 : 0, t, 0.05);
-    this.gAmb.gain.setTargetAtTime(this.efectos ? 0.18 : 0.05, t, 0.3);
+    this.gMus.gain.setTargetAtTime(this.musica ? 0.16 * this.k('musica') : 0, t, 0.3);
+    this.gFx.gain.setTargetAtTime(this.efectos ? 0.5 * this.k('efectos') : 0, t, 0.05);
+    this.gAmb.gain.setTargetAtTime((this.efectos ? 0.18 : 0.05) * this.k('ambiente'), t, 0.3);
+    this.gMaq.gain.setTargetAtTime(0.5 * this.k('maquinaria'), t, 0.05);
+  }
+  /** Canal independiente: musica · ambiente · efectos · maquinaria (el narrador y el asistente se gestionan en Voces). */
+  canal(n: 'musica' | 'ambiente' | 'efectos' | 'maquinaria', vol: number, mute: boolean): void { this.ch[n] = Math.max(0, Math.min(1, vol)); this.mu[n] = mute; this.aplicar(); }
+  /** Sonido de maquinaria (servo, pistón, válvula) por el canal de maquinaria. */
+  maq(f0 = 140, f1 = 90, dur = 0.35, vol = 0.18): void {
+    if (!this.ctx || this.estado !== 'activo') return; const c = this.ctx, t = c.currentTime, o = c.createOscillator(), g = c.createGain(); o.type = 'sawtooth';
+    o.frequency.setValueAtTime(f0, t); o.frequency.exponentialRampToValueAtTime(Math.max(20, f1), t + dur); g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(vol, t + 0.03); g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
+    o.connect(g).connect(this.gMaq); o.start(t); o.stop(t + dur + 0.05);
   }
   ajustes(musica: boolean, efectos: boolean, volumen = this.volumen): void { this.musica = musica; this.efectos = efectos; this.volumen = Math.max(0, Math.min(1, volumen)); this.aplicar(); }
   /** Suspende o reanuda el contexto (pestaña oculta, bitácora, etc.) para ahorrar batería. */
   suspender(v: boolean): void { if (!this.ctx) return; try { if (v && this.ctx.state === 'running') void this.ctx.suspend(); else if (!v && this.ctx.state === 'suspended' && this.estado === 'activo') void this.ctx.resume(); } catch { /* sin audio */ } }
   /** Zona actual: la lluvia se oye con fuerza en el exterior y amortiguada dentro. */
-  setZona(z: string | null): void { if (!this.ctx) return; const v = z === 'exterior' ? 0.12 : z === 'vestibulo' ? 0.05 : z === 'atrio' ? 0.025 : 0; this.gLluvia.gain.setTargetAtTime(this.efectos ? v : 0, this.ctx.currentTime, 0.4); }
-  rumble(vel: number): void { if (!this.ctx) return; this.gRiel.gain.setTargetAtTime(this.efectos ? Math.min(0.4, vel * 0.04) : 0, this.ctx.currentTime, 0.1); }
+  setZona(z: string | null): void { if (!this.ctx) return; const v = z === 'exterior' ? 0.12 : z === 'vestibulo' ? 0.05 : z === 'atrio' ? 0.025 : 0; this.gLluvia.gain.setTargetAtTime(this.efectos ? v * this.k('ambiente') : 0, this.ctx.currentTime, 0.4); }
+  rumble(vel: number): void { if (!this.ctx) return; this.gRiel.gain.setTargetAtTime(this.efectos ? Math.min(0.4, vel * 0.04) * this.k('maquinaria') : 0, this.ctx.currentTime, 0.1); }
 
   private tono(f0: number, f1: number, dur: number, tipo: OscillatorType = 'sine', vol = 0.3, ret = 0): void {
     if (!this.ctx || this.estado !== 'activo') return; const c = this.ctx, t = c.currentTime + ret;

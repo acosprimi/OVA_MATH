@@ -1,7 +1,8 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { pantallaTex, textura } from '../engine/Texturas';
-import { ambientar } from './Ambientacion';
+import { ambientar, type LoteLike } from './Ambientacion';
+import type { Grafico, Calidad } from '../engine/Perfiles';
 import type { Caja, Plano, Suelo } from './Plano';
 import type { Colisiones } from './Colisiones';
 import { DATASET_DISENO } from '../coaster/Dataset';
@@ -74,6 +75,12 @@ export class Lote {
 export type EstadoBaliza = 'disp' | 'hecho' | 'bloq' | 'oculto';
 interface PuertaMesh { mesh: THREE.Mesh; lampara: THREE.Mesh; y0: number; h: number; t: number; abierta: boolean }
 
+/** Reduce los objetos decorativos de la ambientación (calidad Baja): conserva una fracción `d` de las piezas. */
+function filtrarLote(L: LoteLike, d: number): LoteLike {
+  let n = 0; const salta = () => (++n % 5) >= Math.round(d * 5);
+  return { caja: (...a) => { if (!salta()) L.caja(...a); }, centrada: (...a) => { if (!salta()) L.centrada(...a); }, cil: (...a) => { if (!salta()) L.cil(...a); } };
+}
+
 export class Mundo {
   readonly grupo = new THREE.Group();
   readonly zonas = new Map<string, THREE.Group>();
@@ -105,6 +112,43 @@ export class Mundo {
   private emisoresPorZona = new Map<string, number>();
   hemi!: THREE.HemisphereLight;
   amb!: THREE.AmbientLight;
+  /* Perfil gráfico coordinado con la gestión de habitaciones: la VISIBILIDAD real (cuántas habitaciones conectadas se construyen y se
+     mantienen) depende de `radio`, no del plano lejano de la cámara. En Alto las vecinas del atrio son residentes (no se descargan). */
+  private residentes = new Set<string>(Mundo.RESIDENTES); private radio = 1; private retardo = 12; private densidad = 1; private efectos: 0 | 1 | 2 = 1;
+  private sombraSpot: THREE.SpotLight | null = null; private sombraModo: 'off' | 'baja' | 'alta' = 'off'; private polvo: THREE.Points | null = null;
+  /** Habitaciones que se están dibujando ahora. */
+  zonasVisibles(): Set<string> { const r = new Set<string>(); this.zonas.forEach((g, k) => { if (g.visible) r.add(k); }); return r; }
+  /** Habitaciones a `radio` saltos (conexiones) de `id`. */
+  vecindad(id: string, radio: number): Set<string> {
+    const vis = new Set<string>([id]); let frontera = [id];
+    for (let r = 0; r < radio; r++) { const sig: string[] = []; for (const z of frontera) for (const v of this.plano.zonas.find((q) => q.id === z)?.vecinas ?? []) if (!vis.has(v)) { vis.add(v); sig.push(v); } frontera = sig; }
+    return vis;
+  }
+  get radioVisibilidad(): number { return this.radio; }
+  aplicarGrafico(g: Grafico, c: Calidad, densidad: number): void {
+    this.radio = g.dist; this.retardo = g.dist >= 2 ? 45 : 12; this.densidad = densidad; this.efectos = g.efectos;
+    this.residentes = new Set<string>(Mundo.RESIDENTES); if (g.dist >= 2) for (const v of this.vecindad('atrio', 1)) this.residentes.add(v);
+    const n = g.luces === 0 ? 2 : g.luces === 1 ? 4 : 6; this.pool.forEach((l, i) => { l.visible = i < n; });
+    this.setSombras(g.sombras); this.lluviaOn = this.lluviaOn && g.efectos >= 1; if (this.lluvia) this.lluvia.visible = this.lluviaOn;
+    if (g.efectos === 2 && !this.polvo) {
+      const N = 150, pos = new Float32Array(N * 3); for (let i = 0; i < N; i++) { pos[i * 3] = (Math.random() - 0.5) * 18; pos[i * 3 + 1] = Math.random() * 7; pos[i * 3 + 2] = (Math.random() - 0.5) * 18; }
+      const geo = new THREE.BufferGeometry(); geo.setAttribute('position', new THREE.BufferAttribute(pos, 3));
+      this.polvo = new THREE.Points(geo, new THREE.PointsMaterial({ color: 0xcfe9ee, size: 0.05, transparent: true, opacity: 0.5, depthWrite: false })); this.polvo.frustumCulled = false; this.scene.add(this.polvo);
+    }
+    if (this.polvo) this.polvo.visible = g.efectos === 2;
+  }
+  private setSombras(m: 'off' | 'baja' | 'alta'): void {
+    this.sombraModo = m;
+    if (m === 'off') { if (this.sombraSpot) { this.sombraSpot.visible = false; this.sombraSpot.castShadow = false; } this.sombrasZonas(false); return; }
+    if (!this.sombraSpot) { const s = new THREE.SpotLight(0xffffff, 1.3, 24, 1.25, 0.65, 1.2); s.shadow.bias = -0.0006; this.scene.add(s, s.target); this.sombraSpot = s; }
+    const s = this.sombraSpot, r = m === 'alta' ? 2048 : 512; s.visible = true; s.castShadow = true;
+    if (s.shadow.mapSize.x !== r) { s.shadow.mapSize.set(r, r); s.shadow.map?.dispose(); (s.shadow as unknown as { map: unknown }).map = null; }
+    this.sombrasZonas(true);
+  }
+  private sombrasZonas(v: boolean, solo?: THREE.Object3D): void {
+    const f = (o: THREE.Object3D) => { const m = o as THREE.Mesh; if (m.isMesh && !(m.material as THREE.Material).transparent) { m.castShadow = v; m.receiveShadow = v; } };
+    if (solo) solo.traverse(f); else this.zonas.forEach((g) => g.traverse(f));
+  }
 
   constructor(readonly plano: Plano, readonly col: Colisiones, readonly scene: THREE.Scene, numLuces = 4) {
     scene.add(this.grupo);
@@ -267,12 +311,12 @@ export class Mundo {
     for (const s of p.suelos) if (s.zona === id && s.escalera) this.escalera(L, s);
     for (const l of p.losas) if (l.zona === id) g.add(this.losaMesh(l));
     const a0 = this.anim.length;
-    this.decorar(id, L, g); ambientar(id, L);
+    this.decorar(id, L, g); ambientar(id, this.densidad < 1 ? filtrarLote(L, this.densidad) : L);
     this.animZona.set(id, this.anim.slice(a0));
     L.construir(g, mk, id);
     g.visible = false;
     this.zonas.set(id, g); this.grupo.add(g); this.construidas.add(id); this.vistoEn.set(id, this.reloj);
-    this.reaplicar(id);
+    this.reaplicar(id); if (this.sombraModo !== 'off') this.sombrasZonas(true, g);
   }
 
   /** Reaplica el estado dinámico (puertas, tanques, pantallas) a una zona recién (re)construida. */
@@ -285,7 +329,7 @@ export class Mundo {
 
   /** Libera de verdad los recursos de una zona: geometrías, materiales no compartidos y sus texturas (los compartidos se conservan). */
   descargarZona(id: string): void {
-    const g = this.zonas.get(id); if (!g || Mundo.RESIDENTES.has(id)) return;
+    const g = this.zonas.get(id); if (!g || this.residentes.has(id)) return;
     const compartidos = new Set<THREE.Material>([...this.mats.values(), this.neon, this.ambarMat]);
     const vistos = new Set<unknown>();
     this.niveles = this.niveles.filter((n) => n.parent !== g);
@@ -598,11 +642,11 @@ export class Mundo {
   /** Muestra la zona actual y sus vecinas; el resto se oculta (ahorra dibujo). */
   mostrar(zonaId: string | null, extra: string[] = []): void {
     const vis = new Set<string>(extra);
-    if (zonaId) { vis.add(zonaId); this.plano.zonas.find((z) => z.id === zonaId)?.vecinas.forEach((v) => vis.add(v)); }
+    if (zonaId) { for (const v of this.vecindad(zonaId, this.radio)) vis.add(v); }
     else ['atrio', 'vestibulo', 'exterior'].forEach((v) => vis.add(v));
     for (const v of vis) this.construirZona(v); // bajo demanda: solo se construye lo que se va a ver
     this.zonas.forEach((g, k) => { g.visible = vis.has(k); if (vis.has(k)) this.vistoEn.set(k, this.reloj); });
-    this.lluviaOn = vis.has('exterior') || vis.has('vestibulo') || zonaId === 'atrio';
+    this.lluviaOn = (vis.has('exterior') || vis.has('vestibulo') || zonaId === 'atrio') && this.efectos >= 1;
     if (this.lluvia) this.lluvia.visible = this.lluviaOn;
   }
 
@@ -614,8 +658,10 @@ export class Mundo {
 
   actualizar(dt: number, t: number, foco: THREE.Vector3, zonaActual: string | null): void {
     this.reloj += dt; this.tLimp -= dt;
-    if (this.tLimp <= 0) { this.tLimp = 2; for (const [k, g] of [...this.zonas]) if (!g.visible && this.reloj - (this.vistoEn.get(k) ?? 0) > 12) this.descargarZona(k); }
+    if (this.tLimp <= 0) { this.tLimp = 2; for (const [k, g] of [...this.zonas]) if (!g.visible && this.reloj - (this.vistoEn.get(k) ?? 0) > this.retardo) this.descargarZona(k); }
     for (const f of this.anim) f(t, dt);
+    if (this.sombraSpot?.visible) { const sp = this.sombraSpot; sp.position.set(foco.x, foco.y + 3.1, foco.z); sp.target.position.set(foco.x, foco.y, foco.z); sp.target.updateMatrixWorld(); }
+    if (this.polvo && this.efectos === 2) { this.polvo.visible = zonaActual === 'atrio' || zonaActual === null; if (this.polvo.visible) this.polvo.position.set(foco.x, Math.max(0, foco.y - 1), foco.z); this.polvo.rotation.y += dt * 0.03; }
     for (const p of this.puertas.values()) {
       const objetivo = p.abierta ? 1 : 0;
       p.t += Math.sign(objetivo - p.t) * Math.min(Math.abs(objetivo - p.t), dt * 1.2);

@@ -1,4 +1,5 @@
 import { SaveStore } from '../storage/SaveStore';
+import { grafico, type Grafico } from '../engine/Perfiles';
 
 /** Estado del juego: progreso, actividades, evidencias y ajustes. Separado de los objetos visuales (Doc. 4 §7). */
 export interface Ajustes {
@@ -9,7 +10,14 @@ export interface Ajustes {
   /** Disposición de controles táctiles para zurdos (intercambia lados). */ zurdo: boolean;
   /** Vibración háptica breve en botones (si el dispositivo la ofrece). */ vibracion: boolean;
   /** Volumen general 0–1. */ volumen: number;
+  /** Ajustes gráficos individuales (se inicializan con el perfil elegido y pueden afinarse uno a uno). */ grafico: Grafico;
+  /** Canales de audio independientes. */ audio: Record<CanalAudio, { vol: number; mute: boolean }>;
+  /** Asistente de voz contextual (independiente de NODO-7). */ vozAsistente: boolean; recordatorios: boolean;
+  /** Teclados propios: auto (solo táctil) · siempre · nativo (accesibilidad, a petición expresa). */ teclado: 'auto' | 'siempre' | 'nativo';
 }
+export type CanalAudio = 'narrador' | 'asistente' | 'musica' | 'ambiente' | 'efectos' | 'maquinaria';
+export const CANALES_AUDIO: CanalAudio[] = ['narrador', 'asistente', 'musica', 'ambiente', 'efectos', 'maquinaria'];
+const audioBase = (): Record<CanalAudio, { vol: number; mute: boolean }> => ({ narrador: { vol: 1, mute: false }, asistente: { vol: 1, mute: false }, musica: { vol: 1, mute: false }, ambiente: { vol: 1, mute: false }, efectos: { vol: 1, mute: false }, maquinaria: { vol: 1, mute: false } });
 export interface RegPaso { intentos: number; ok: boolean; primero: boolean | null; pistas: number }
 export interface RegAct { pasos: Record<string, RegPaso>; completa: boolean; evidencias: Record<string, unknown>; t?: string }
 export interface Progreso {
@@ -21,6 +29,7 @@ export interface Progreso {
 export const AJUSTES_BASE: Ajustes = {
   calidad: 'media', sensCamara: 1, sensJoystick: 1, tamBotones: 1, musica: true, efectos: true, subtitulos: true,
   movReducido: false, contraste: false, textoGrande: false, nodoAyuda: false, camaraPrimeraPersona: false, guiaNavegacion: true, zurdo: false, vibracion: true, volumen: 0.8,
+  grafico: grafico('media'), audio: audioBase(), vozAsistente: true, recordatorios: true, teclado: 'auto',
 };
 
 /** Actividades de cada capítulo (Doc. 2 §4). */
@@ -44,6 +53,15 @@ export class Estado {
   p: Progreso;
   private oyentes: Oyente[] = [];
   guardadoOk: boolean | null = null;
+  /** Modo de pruebas: progreso INDEPENDIENTE. La partida real se conserva intacta (mismo objeto) y no se guarda nada mientras esté activo. */
+  sandbox: { real: Progreso } | null = null;
+  get enPruebas(): boolean { return this.sandbox !== null; }
+  entrarPruebas(): void {
+    if (this.sandbox) return; this.guardar(true);
+    const real = this.p, np = nuevoProgreso(); np.ajustes = real.ajustes; np.iniciado = true;
+    this.sandbox = { real }; this.p = np; this.notificar();
+  }
+  salirPruebas(): void { if (!this.sandbox) return; this.p = this.sandbox.real; this.sandbox = null; this.guardar(true); this.notificar(); }
   private timer: ReturnType<typeof setTimeout> | null = null;
 
   constructor(readonly store: SaveStore) {
@@ -52,17 +70,17 @@ export class Estado {
   }
   private fusionar(x: Progreso): Progreso {
     const b = nuevoProgreso();
-    return { ...b, ...x, ajustes: { ...b.ajustes, ...(x.ajustes ?? {}) }, registros: Array.isArray(x.registros) && x.registros.length === 7 ? x.registros : b.registros };
+    return { ...b, ...x, ajustes: { ...b.ajustes, ...(x.ajustes ?? {}), audio: { ...audioBase(), ...(x.ajustes?.audio ?? {}) }, grafico: { ...grafico(x.ajustes?.calidad ?? 'media'), ...(x.ajustes?.grafico ?? {}) } }, registros: Array.isArray(x.registros) && x.registros.length === 7 ? x.registros : b.registros };
   }
   get hayProgreso(): boolean { return this.p.iniciado; }
-  reiniciar(): void { const aj = this.p.ajustes; this.p = nuevoProgreso(); this.p.ajustes = aj; this.p.iniciado = true; this.guardar(true); this.notificar(); }
-  importar(json: string): string | null { const e = this.store.importJson(json); if (!e) { const s = this.store.load(); if (s) this.p = this.fusionar(s.progress as unknown as Progreso); this.notificar(); } return e; }
+  reiniciar(): void { if (this.sandbox) return; const aj = this.p.ajustes; this.p = nuevoProgreso(); this.p.ajustes = aj; this.p.iniciado = true; this.guardar(true); this.notificar(); }
+  importar(json: string): string | null { if (this.sandbox) return 'Sal del modo de pruebas para importar.'; const e = this.store.importJson(json); if (!e) { const s = this.store.load(); if (s) this.p = this.fusionar(s.progress as unknown as Progreso); this.notificar(); } return e; }
   suscribir(f: Oyente): void { this.oyentes.push(f); }
   notificar(): void { this.oyentes.forEach((f) => f()); }
 
   guardar(ya = false): void {
-    const hacer = () => { this.guardadoOk = this.store.save(this.p as unknown as Record<string, unknown>); };
-    if (ya) { hacer(); return; }
+    const hacer = () => { if (this.sandbox) return; this.guardadoOk = this.store.save(this.p as unknown as Record<string, unknown>); };
+    if (ya) { if (this.timer) { clearTimeout(this.timer); this.timer = null; } hacer(); return; }
     if (this.timer) clearTimeout(this.timer);
     this.timer = setTimeout(hacer, 400);
   }
