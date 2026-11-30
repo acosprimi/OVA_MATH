@@ -32,13 +32,14 @@ export const AJUSTES_BASE: Ajustes = {
   grafico: grafico('media'), audio: audioBase(), vozAsistente: true, recordatorios: true, teclado: 'auto',
 };
 
-/** Actividades de cada capítulo (Doc. 2 §4). */
+/** Misión principal de cada capítulo (una por habitación) + comprobación breve solo cuando aporta.
+ *  Los ejercicios adicionales son prácticas opcionales (terminales de cada sala y Centro de conocimiento) y NO bloquean. */
 export const CAPITULOS: Record<number, { titulo: string; acts: string[] }> = {
-  1: { titulo: 'Los archivos perdidos', acts: ['ar_org', 'ar_cmp', 'ar_est'] },
+  1: { titulo: 'Los archivos perdidos', acts: ['ar_org'] },
   2: { titulo: 'El laboratorio de calibración', acts: ['lab_mesa'] },
-  3: { titulo: 'La cámara hidráulica', acts: ['hid_1', 'hid_2', 'hid_3'] },
-  4: { titulo: 'El sistema de mantenimiento', acts: ['mt_clas', 'mt_mod', 'mt_may'] },
-  5: { titulo: 'El circuito experimental', acts: ['rec_guiado', 'rec_refl'] },
+  3: { titulo: 'La cámara hidráulica', acts: ['hid_1'] },
+  4: { titulo: 'El sistema de mantenimiento', acts: ['mt_mod'] },
+  5: { titulo: 'El circuito experimental', acts: ['rec_guiado'] },
   6: { titulo: 'El núcleo de control', acts: ['nuc_val', 'nuc_final'] },
 };
 

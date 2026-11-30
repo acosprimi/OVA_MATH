@@ -62,6 +62,7 @@ export class Maquinaria {
         if (e.act === 'lab_mesa' && e.paso === 'puntos') { for (let i = 0; i < 7; i++) if (this.puntos[i]) this.puntoOk[i] = e.ok; }
         this.flash.escaner = 1; if (e.ok) this.audio.maq(240, 360, 0.25, 0.1); this.leer(); break;
       }
+      case 'mt': this.mtProg = Math.max(this.mtProg, Math.min(0.92, e.n / 6)); this.audio.maq(130, 95, 0.35, 0.1); break;
       case 'registro': this.flash.escaner = 1; this.leer(); break;
       case 'carrito': if (e.fase === 'prep') this.carrito.prep = 1; if (e.fase === 'inicio') this.carrito.enRuta = true; if (e.fase === 'fin') this.carrito.enRuta = false; this.audio.maq(90, 150, 0.6, 0.14); break;
       case 'capitulo': this.leer(); this.flash.hangar = 1; break;

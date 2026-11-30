@@ -63,7 +63,8 @@ export class UI {
     e.rPausa = b('r-pausa', '⏸', 'Pausar / reanudar', 'ib'); e.rCam = b('r-cam', '🎥', 'Cambiar cámara (C)', 'ib txt'); e.rRep = b('r-rep', '↺', 'Repetir recorrido', 'ib'); e.rSalir = b('r-salir', '⏏', 'Salir del carrito', 'ib');
     e.bAcel = h('button', { id: 'b-acel', class: 'ab grande', type: 'button', 'aria-label': 'Acelerar (W)' }, '▲ Acelerar'); e.bFreno = h('button', { id: 'b-freno', class: 'ab grande', type: 'button', 'aria-label': 'Frenar (S)' }, '■ Frenar');
     e.rManual = h('div', { id: 'r-manual' }, e.bFreno, e.bAcel);
-    e.ride = h('div', { id: 'ride-hud', hidden: true }, h('div', { id: 'r-izq', class: 'caja' }, e.rGraf, e.rLect), h('div', { id: 'r-top' }, e.rVel, e.rEstado, e.rCam, e.rPausa, e.rRep, e.rSalir), e.rManual);
+    e.rQuiz = h('div', { id: 'r-quiz', hidden: true });
+    e.ride = h('div', { id: 'ride-hud', hidden: true }, h('div', { id: 'r-izq', class: 'caja' }, e.rGraf, e.rLect), h('div', { id: 'r-top' }, e.rVel, e.rEstado, e.rCam, e.rPausa, e.rRep, e.rSalir), e.rQuiz, e.rManual);
     // subtítulos, cine, capas, toast
     e.subQ = h('b'); e.subT = h('span');
     e.sub = h('div', { id: 'sub', hidden: true, 'aria-live': 'polite' }, e.subQ, e.subT);
@@ -87,6 +88,19 @@ export class UI {
   mostrarHud(v: boolean): void { this.els.hud!.hidden = !v; }
   mostrarTactil(v: boolean): void { this.els.tactil!.style.display = v ? '' : 'none'; }
   mostrarRide(v: boolean): void { this.els.ride!.hidden = !v; }
+  /** Mini-interacción matemática del recorrido (exploratoria: nunca cuenta como intento fallido). */
+  rideQuiz(pregunta: string, opciones: string[], cb: (i: number) => void, ms = 14000): void {
+    const el = this.els.rQuiz!; el.hidden = false; el.innerHTML = '';
+    el.append(h('div', { class: 'rq-p' }, pregunta), h('div', { class: 'rq-ops' }, ...opciones.map((t, i) => h('button', { type: 'button', class: 'rq-op', onclick: () => { cb(i); } }, t)), h('button', { type: 'button', class: 'rq-cerrar', 'aria-label': 'Cerrar', onclick: () => this.rideQuizOcultar() }, '✕')));
+    if (this.rQuizT) clearTimeout(this.rQuizT); this.rQuizT = setTimeout(() => this.rideQuizOcultar(), ms);
+  }
+  rideQuizRespuesta(texto: string, okVisual = false): void {
+    const el = this.els.rQuiz!; if (el.hidden) return;
+    el.innerHTML = ''; el.append(h('div', { class: `rq-p ${okVisual ? 'si' : 'info'}` }, texto), h('button', { type: 'button', class: 'rq-op', onclick: () => this.rideQuizOcultar() }, 'Seguir ▶'));
+    if (this.rQuizT) clearTimeout(this.rQuizT); this.rQuizT = setTimeout(() => this.rideQuizOcultar(), 9000);
+  }
+  rideQuizOcultar(): void { const el = this.els.rQuiz!; el.hidden = true; el.innerHTML = ''; if (this.rQuizT) { clearTimeout(this.rQuizT); this.rQuizT = null; } }
+  private rQuizT: ReturnType<typeof setTimeout> | null = null;
   setObjetivo(t: string, zona: string): void { this.els.objT!.textContent = t; this.els.objZ!.textContent = zona; }
   setProgreso(n: number): void { this.els.prog!.textContent = `🗂 ${n}/7`; }
   setPrompt(t: string | null, bloq = false): void { const p = this.els.prompt!; if (!t) { p.hidden = true; return; } p.hidden = false; p.className = bloq ? 'bloq' : ''; p.innerHTML = `<span class="ico">${bloq ? '🔒' : '✋'}</span> ${esc(t)}${bloq ? '' : '<small class="tecla">E</small>'}`; }
@@ -120,10 +134,10 @@ export class UI {
   }
 
   /* ---------- Paneles genéricos ---------- */
-  panel(titulo: string, contenido: HTMLElement | string, botones: HTMLElement[] = [], cls = ''): { cerrar: () => void; el: HTMLElement } {
+  panel(titulo: string, contenido: HTMLElement | string, botones: HTMLElement[] = [], cls = '', alCerrar?: () => void): { cerrar: () => void; el: HTMLElement } {
     this.panelAbierto = true;
     const cuerpo = h('div', { class: 'cuerpo' }); if (typeof contenido === 'string') cuerpo.innerHTML = contenido; else cuerpo.append(contenido);
-    const cerrar = () => { capa.remove(); this.panelAbierto = this.capas.querySelector('.capa') !== null; };
+    const cerrar = () => { capa.remove(); alCerrar?.(); this.panelAbierto = this.capas.querySelector('.capa') !== null; };
     const capa = h('div', { class: 'capa' }, h('section', { class: `panel ${cls}`, role: 'dialog', 'aria-modal': 'true', 'aria-label': titulo },
       h('header', { class: 'cab' }, h('div', null, h('h2', null, titulo)), this.pantallaCompletaDisponible ? h('button', { class: 'cerrar fs', type: 'button', 'aria-label': 'Pantalla completa', title: 'Pantalla completa', onclick: () => { this.a.clic(); this.pantallaCompleta(); } }, '⛶') : null, h('button', { class: 'cerrar', type: 'button', 'aria-label': 'Cerrar', onclick: cerrar }, '✕')),
       cuerpo, h('footer', { class: 'pie' }, ...botones, h('button', { class: 'btn pri', type: 'button', onclick: cerrar }, 'Cerrar'))));
@@ -146,8 +160,9 @@ export class UI {
     const btn = (t: string, f: () => void, cls = 'btn menu-b', dis = false, sub = '') => h('button', { class: cls, type: 'button', disabled: dis || null, onclick: () => { a.clic(); f(); } }, h('span', { class: 'mb-t' }, t), sub ? h('small', { class: 'mb-s' }, sub) : null);
     const hay = this.estado.hayProgreso;
     // La pantalla completa se solicita SIEMPRE antes de cualquier carga asíncrona, dentro del gesto de la persona usuaria.
-    const jugar = (continuar: boolean) => { this.fsEntrar(); this.cerrarMenu(continuar ? a.continuar : a.nueva); };
-    const nueva = () => { this.fsEntrar(); if (hay && !confirm('Se perderá el progreso guardado. ¿Empezar una nueva investigación?')) return; this.cerrarMenu(a.nueva); };
+    // También aquí —dentro del mismo gesto— se desbloquea la síntesis de voz: el narrador puede hablar sin una segunda interacción.
+    const jugar = (continuar: boolean) => { this.voces?.despertar(); this.fsEntrar(); this.cerrarMenu(continuar ? a.continuar : a.nueva); };
+    const nueva = () => { this.voces?.despertar(); this.fsEntrar(); if (hay && !confirm('Se perderá el progreso guardado. ¿Empezar una nueva investigación?')) return; this.cerrarMenu(a.nueva); };
     m.append(
       h('div', { class: 'menu-fondo', 'aria-hidden': 'true' }, h('i', { class: 'mf-malla' }), h('i', { class: 'mf-halo' })),
       ...(this.pantallaCompletaDisponible ? [h('button', { class: 'ib menu-fs', type: 'button', 'aria-label': 'Pantalla completa', title: 'Pantalla completa', onclick: () => { a.clic(); this.pantallaCompleta(); } }, '⛶')] : []),
@@ -155,7 +170,7 @@ export class UI {
         h('div', { class: 'titulo' }, h('small', null, 'CENTRO EXPERIMENTAL SINÚ · CES-07'), h('h1', null, 'SINÚ QUEST'), h('p', null, 'El misterio de los siete registros')),
         aviso ? h('p', { class: 'h2d-aviso' }, '⚠ ', aviso) : null,
         h('div', { class: 'menu-lista' },
-          hay ? btn('▶ Continuar', () => jugar(true), 'btn menu-b pri', !listo, 'Retomar la investigación guardada') : btn('▶ Jugar', () => jugar(false), 'btn menu-b pri', !listo, 'Aventura 3D · comienza la investigación'),
+          hay ? btn('▶ Continuar', () => jugar(true), 'btn menu-b pri', !listo, 'Retomar la investigación guardada') : btn('▶ Iniciar', () => jugar(false), 'btn menu-b pri', !listo, 'Aventura 3D · comienza la investigación'),
           hay ? btn('Nueva investigación', nueva, 'btn menu-b ter', !listo) : null,
           btn('◫ Modo 2D', () => { this.fsEntrar(false); this.cerrarMenu(a.modo2d); }, 'btn menu-b', false, 'Terminal científica · sin 3D ni WebGL · mismo progreso'),
           h('div', { class: 'menu-fila' }, btn('📚 Contenidos', () => this.contenidos()), btn('⚙ Configuración', () => this.config()), btn('ℹ Créditos', () => this.creditos()), this.pantallaCompletaDisponible ? btn('⛶ Pantalla completa', () => this.pantallaCompleta()) : null)),

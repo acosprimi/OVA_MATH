@@ -3,7 +3,7 @@ import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { pantallaTex, textura } from '../engine/Texturas';
 import { ambientar, type LoteLike } from './Ambientacion';
 import type { Grafico, Calidad } from '../engine/Perfiles';
-import type { Caja, Plano, Suelo } from './Plano';
+import type { Caja, Plano, Suelo, ZonaDef } from './Plano';
 import type { Colisiones } from './Colisiones';
 import { DATASET_DISENO } from '../coaster/Dataset';
 import { formatear } from '../pedagogy/MathEngine';

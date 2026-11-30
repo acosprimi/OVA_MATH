@@ -28,7 +28,8 @@ test('menú principal minimalista: Iniciar, Contenidos, Configuración, Crédito
   ui.menuPrincipal(true); await new Promise((r) => setTimeout(r, 20));
   const t = [...document.querySelectorAll('#menu .menu-b')].map((b) => b.textContent!.trim());
   assert.ok(/Iniciar/.test(t[0]!) && t.some((x) => /Contenidos/.test(x)) && t.some((x) => /Configuración/.test(x)) && t.some((x) => /Créditos/.test(x)), t.join('|'));
-  assert.ok(t.length <= 4, 'solo cuatro opciones');
+  assert.ok(t.some((x) => /Modo 2D/.test(x)), 'el modo 2D es accesible desde el menú');
+  assert.ok(t.length <= 5, 'menú minimalista: Iniciar, Modo 2D, Contenidos, Configuración, Créditos');
 });
 
 test('el modo 2D permite completar el diagnóstico y todos los capítulos en orden, con el mismo progreso', async () => {
@@ -45,7 +46,7 @@ test('el modo 2D permite completar el diagnóstico y todos los capítulos en ord
   assert.ok(document.querySelector('#hub2d svg.h2d-plano'), 'plano ilustrado del complejo');
   // Las actividades se construyen y verifican sin excepciones
   const hk = { registro() {}, tanques() {} };
-  for (const g of [() => A.arOrganizar(ctx, hk), () => A.arComparar(ctx), () => A.arEstimacion(ctx), () => A.labMesa(ctx), () => A.hidExperimento(ctx, hk, 0), () => A.mtClasificar(ctx), () => A.mtModulos(ctx), () => A.mtMayor(ctx), () => A.recReflexion(ctx), () => A.nucValidacion(ctx), () => A.evaluacion(ctx, 'diag').pasos, () => A.evaluacion(ctx, 'final').pasos])
+  for (const g of [() => A.arOrganizar(ctx, hk), () => A.arComparar(ctx), () => A.arEstimacion(ctx), () => A.labMesa(ctx), () => A.labPractica(ctx), () => A.hidMision(ctx, hk), () => A.hidExperimento(ctx, hk, 0), () => A.mtMision(ctx), () => A.mtClasificar(ctx), () => A.mtMayor(ctx), () => A.recReflexion(ctx), () => A.nucValidacion(ctx), () => A.nucPractica(ctx), () => A.evaluacion(ctx, 'diag').pasos, () => A.evaluacion(ctx, 'final').pasos])
     for (const p of g()) { const w = document.createElement('div'); const i = document.createElement('p'); i.className = 'intro'; const host = document.createElement('div'); w.append(i, host); p.render(host); p.verificar(); }
   assert.ok(crearPaginas().some((p) => p.seccion === 'escalas'), 'la bitácora incluye escalas e interpolación');
 });

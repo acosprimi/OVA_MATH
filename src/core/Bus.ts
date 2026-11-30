@@ -9,6 +9,7 @@ export type EventoVivo =
   | { t: 'paso'; act: string; paso: string; ok: boolean }         // paso verificado por el estudiante
   | { t: 'registro'; i: number }
   | { t: 'carrito'; fase: 'prep' | 'inicio' | 'fin' }
+  | { t: 'mt'; n: number }                                        // módulos colocados en vivo en el panel de mantenimiento
   | { t: 'capitulo'; n: number };
 
 type Oyente = (e: EventoVivo) => void;

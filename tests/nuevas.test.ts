@@ -17,9 +17,9 @@ test('modo de pruebas: progreso independiente y la partida real se restaura exac
   const antes = JSON.stringify(e.p), guardadoAntes = JSON.stringify(store.load()?.progress);
   e.entrarPruebas();
   for (const d of PRUEBAS) { prepararPrueba(e, d.id); e.guardar(true); }
-  prepararPrueba(e, 'cap4'); assert.ok(e.flag('ch3') && !e.flag('ch4') && e.hecha('hid_3') && e.p.registros.every(Boolean), 'cap4 inicializa objetivos y estado');
+  prepararPrueba(e, 'cap4'); assert.ok(e.flag('ch3') && !e.flag('ch4') && e.hecha('hid_1') && e.p.registros.every(Boolean), 'cap4 inicializa objetivos y estado');
   assert.ok(e.p.docs.includes('mt_doc') && e.p.docs.includes('hid_doc') && !e.p.docs.includes('hg_nota'), 'documentos del hito');
-  assert.equal(saltarActividad(e), 'mt_clas'); assert.equal(JSON.stringify(store.load()?.progress), guardadoAntes, 'nada se guardó durante las pruebas');
+  assert.equal(saltarActividad(e), 'mt_mod'); assert.equal(JSON.stringify(store.load()?.progress), guardadoAntes, 'nada se guardó durante las pruebas');
   assert.equal(e.informe().completadas > 0, true);
   e.salirPruebas();
   assert.equal(JSON.stringify(e.p), antes, 'la partida real queda idéntica'); assert.equal(e.enPruebas, false);

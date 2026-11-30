@@ -15,15 +15,20 @@ export interface CtxVoz { modo: string; zonaId: string | null; pos: PoseVoz; gui
 
 const COMO_USAR: Record<string, string> = {
   diag: 'El diagnóstico es tu punto de partida: no ofrece pistas, responde con calma.',
-  ar_org: 'Esta terminal recupera registros: lee cada tarjeta y colócala en el día que le corresponde.',
-  ar_cmp: 'Compara cada valor de la tabla con su punto en la gráfica antigua. Usa el regulador para indicar el nivel.',
-  ar_est: 'Mueve la sonda por la gráfica y observa cuándo coincide con un registro medido.',
-  lab_mesa: 'Toca el plano para ubicar cada punto: el brazo robótico lo marcará en el tablero. Puedes afinar con los botones más y menos.',
-  hid_1: 'Elige un experimento: predice primero, mueve los reguladores de los depósitos y observa cómo cambia la gráfica.', hid_2: 'Elige un experimento: predice primero, mueve los reguladores y observa la gráfica.', hid_3: 'Elige un experimento: predice, modifica los depósitos y explica lo que observaste.',
-  mt_clas: 'Completa los módulos del panel. Puedes consultar la bitácora antes de continuar.', mt_mod: 'Continúa en el mismo panel con el siguiente módulo.', mt_may: 'Último módulo del panel eléctrico.',
-  rec_guiado: 'Sube al carrito desde la plataforma de salida. Durante el recorrido puedes pausar y cambiar de cámara sin reiniciar.',
-  rec_refl: 'Responde las preguntas en la consola del circuito. Piensa en lo que viste en los tramos que suben y bajan.',
-  nuc_val: 'Valida la serie con ayuda de la tabla. Puedes consultar la bitácora antes de realizar el cálculo.', nuc_final: 'Es la verificación final: sin pistas, pero la bitácora sigue disponible.',
+  ar_org: 'Toca una tarjeta y luego su posición: cada acierto restaura un espacio del tablero. Mover tarjetas no cuenta como error.',
+  ar_cmp: 'Práctica opcional: compara cada valor de la tabla con su punto en la gráfica antigua.',
+  ar_est: 'Práctica opcional: mueve la sonda por la gráfica y observa cuándo coincide con un registro medido.',
+  lab_mesa: 'Arrastra cada punto hasta la altura de su registro: el brazo robótico lo marcará en el tablero. Afinar con los botones más y menos.',
+  lab_extra: 'Práctica opcional: elige la escala y compara tu gráfica con la antigua.',
+  hid_1: 'Mueve las válvulas de los depósitos: la gráfica y los tanques responden al instante. La lista de condiciones muestra lo que falta.',
+  hid_2: 'Práctica opcional: iguala dos depósitos vecinos y observa el tramo horizontal.', hid_3: 'Práctica opcional: deja el primer y el último depósito con el mismo valor.',
+  mt_mod: 'Coloca los módulos de variación en el orden de la serie: el mecanismo responde mientras trabajas. Al final calibra el medidor.',
+  mt_clas: 'Práctica opcional: clasifica cada intervalo como aumento, disminución o sin cambio.',
+  rec_guiado: 'Sube al carrito desde la plataforma de salida. Durante el recorrido puedes pausar, cambiar de cámara y responder a los avisos del riel.',
+  rec_refl: 'Práctica opcional: piensa en lo que viste en los tramos que suben y bajan.',
+  nuc_val: 'Compara las dos restauraciones con la tabla, marca los puntos desplazados y evalúa la afirmación del historial con evidencias.',
+  nuc_practica: 'Práctica opcional: extremos, tasa media y conclusión escrita para tu docente.',
+  nuc_final: 'Es la verificación final: sin pistas, pero la bitácora sigue disponible.',
   historial: 'El historial restringido está en el pedestal central del núcleo.',
 };
 const ZONA_TIP: Record<string, string> = {
@@ -36,9 +41,9 @@ const ZONA_TIP: Record<string, string> = {
   nucleo: 'Núcleo de control. El holograma central se ilumina con los registros que has recuperado.',
 };
 const DESBLOQUEO: Record<number, string> = {
-  1: 'Has recuperado los registros. Regresa al atrio para continuar: se ha desbloqueado el laboratorio de calibración.',
-  2: 'Gráfica reconstruida. Se ha desbloqueado la cámara hidráulica: baja de nuevo al archivo y sigue el pasillo.',
-  3: 'Experimentos completados. Se ha desbloqueado la zona de mantenimiento, al fondo de la cámara hidráulica.',
+  1: 'Los siete registros están organizados. Sube al atrio: se ha desbloqueado el laboratorio de calibración.',
+  2: 'Gráfica reconstruida. Se ha desbloqueado la cámara hidráulica: sigue el pasillo técnico.',
+  3: 'Tendencias producidas. Se ha desbloqueado la zona de mantenimiento, al fondo de la cámara hidráulica.',
   4: 'Alimentación restaurada. Se han desbloqueado el hangar y el acceso industrial: el circuito ya puede usarse.',
   5: 'Recorrido completado. Se ha desbloqueado el núcleo de control, en la galería superior del atrio.',
   6: 'Verificación completada. El historial restringido ya está disponible en el núcleo.',
