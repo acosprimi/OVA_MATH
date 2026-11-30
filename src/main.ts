@@ -46,34 +46,44 @@ try {
     for (const c of ['musica', 'ambiente', 'efectos', 'maquinaria'] as const) audio.canal(c, aj.audio[c].vol, aj.audio[c].mute);
     for (const c of ['narrador', 'asistente'] as const) voces.fijar(c, aj.audio[c].vol, aj.audio[c].mute);
   };
+  let juego: Juego | null = null, arrancando = false;
+  const volverAlMenu = () => { ui.menuPrincipal(true); };
+  /**
+   * El mundo 3D se crea SOLO bajo demanda (Jugar/Continuar). El menú, el modo 2D, los contenidos, la bitácora y la configuración
+   * funcionan sin inicializar Three.js, WebGL, modelos, texturas ni el mundo. La pantalla completa ya se pidió dentro del gesto.
+   */
+  const arrancar3D = async (inicio: 'nueva' | 'continuar') => {
+    if (arrancando) return; arrancando = true;
+    ui.els.menu!.hidden = true; ui.mostrarCarga('Preparando el mundo 3D…');
+    const vig = window.setTimeout(() => {
+      const c = document.querySelector('#carga .carga-cont'); if (!c || listo) return;
+      c.append(h('p', { class: 'carga-vigia' }, h('button', { class: 'btn sec', type: 'button', onclick: () => activar2D('La carga del mundo 3D tardó demasiado; puedes seguir en modo 2D con el mismo progreso.') }, '¿Tarda demasiado? Abrir modo 2D')));
+    }, 12000);
+    try {
+      await new Promise((r) => setTimeout(r, 30)); // deja pintar la pantalla de carga
+      if (!juego) juego = new Juego(canvas, shell);
+      await juego.iniciar(inicio); listo = true; document.body.classList.add('mundo3d');
+    } catch (e) {
+      console.error(e); juego = null; activar2D('No se pudo preparar el mundo 3D en este dispositivo (WebGL no disponible o sin memoria). Puedes completar toda la investigación en modo 2D con el mismo progreso.');
+    } finally { window.clearTimeout(vig); arrancando = false; }
+  };
   const base = (): AccionesUI => ({
-    nueva: () => { /* sin 3D */ }, continuar: () => { /* sin 3D */ }, bitacora: (s) => { void bit.abrir(s); }, reanudar: () => { /* */ }, volverMenu: () => { /* */ },
+    nueva: () => { void arrancar3D('nueva'); }, continuar: () => { void arrancar3D('continuar'); }, bitacora: (s) => { void bit.abrir(s); }, reanudar: () => { /* */ }, volverMenu: () => { /* */ },
     aplicarAjustes: () => { ui.aplicarAjustesVisuales(estado.p.ajustes); aplicarAudio(); controles.refrescar(); estado.guardar(); },
     leerDoc: (id) => { void import('./interface/Actividades').then((A) => A.mostrarDoc(ctx2d, id)); }, clic: () => audio.clic(), importar: (j) => estado.importar(j),
-    reiniciar: () => { estado.reiniciar(); estado.p.iniciado = false; estado.guardar(true); hub.pintar(); }, guardar: () => { estado.guardar(true); return estado.guardadoOk === true; },
-    nodoNivel: () => '', salirRide: () => { /* */ }, modo2d: () => hub.abrir({}), guia: () => { /* */ }, camara: () => { /* */ },
-    pruebas: () => ui.toast('El modo de pruebas requiere el mundo 3D (no disponible en este dispositivo).'), ayuda: () => { /* */ }, salirPruebas: () => { /* */ }, pausa3D: () => { /* */ },
+    reiniciar: () => { estado.reiniciar(); estado.p.iniciado = false; estado.guardar(true); hub.pintar(); volverAlMenu(); }, guardar: () => { estado.guardar(true); return estado.guardadoOk === true; },
+    nodoNivel: () => '', salirRide: () => { /* */ }, modo2d: () => hub.abrir({ volver: volverAlMenu }), guia: () => { /* */ }, camara: () => { /* */ },
+    pruebas: () => ui.toast('El modo de pruebas requiere el mundo 3D: pulsa Jugar o Continuar primero.'), ayuda: () => { /* */ }, salirPruebas: () => { /* */ }, pausa3D: () => { /* */ },
   });
   const activar2D = (motivo: string) => {
-    destino = base(); ui.aplicarAjustesVisuales(estado.p.ajustes); aplicarAudio(); ui.ocultarCarga(); ui.els.menu!.hidden = true; hub.abrir({ aviso: motivo });
+    destino = base(); ui.aplicarAjustesVisuales(estado.p.ajustes); aplicarAudio(); ui.ocultarCarga(); ui.els.menu!.hidden = true; hub.abrir({ aviso: motivo, volver: volverAlMenu });
   };
   document.addEventListener('pointerdown', () => { if (audio.estado !== 'activo' && !listo) void audio.activar(); }, { passive: true, once: true });
   aplicarAudio();
 
-  // Si la carga tarda demasiado se ofrece el modo 2D (nunca se deja al usuario esperando una pantalla negra)
-  const vigilante = window.setTimeout(() => {
-    const c = document.querySelector('#carga .carga-cont'); if (!c || listo) return;
-    c.append(h('p', null, h('button', { class: 'btn sec', type: 'button', onclick: () => activar2D('La carga del mundo 3D tardó demasiado; puedes seguir en modo 2D con el mismo progreso.') }, '¿Tarda demasiado? Abrir modo 2D')));
-  }, 12000);
-
   const shell = { estado, ui, audio, plano, hub, voces, controles, delegar: (a: AccionesUI) => { destino = a; } };
-  try {
-    const juego = new Juego(canvas, shell);
-    juego.iniciar().then(() => { listo = true; window.clearTimeout(vigilante); }).catch((e) => { window.clearTimeout(vigilante); console.error(e); activar2D('No se pudo preparar el mundo 3D en este dispositivo. Puedes completar toda la investigación en modo 2D.'); });
-  } catch (e) {
-    window.clearTimeout(vigilante); console.error(e);
-    activar2D('Tu navegador no pudo crear el contexto WebGL (activa la aceleración por hardware o prueba con Chrome actualizado). Mientras tanto, la versión 2D funciona con el mismo progreso.');
-  }
+  destino = base(); ui.aplicarAjustesVisuales(estado.p.ajustes);
+  ui.ocultarCarga(); ui.menuPrincipal(true);
   window.addEventListener('unhandledrejection', (ev) => { console.error(ev.reason); });
   window.addEventListener('error', (ev) => { console.error(ev.error ?? ev.message); });
 } catch (e) { falloFatal(e); }

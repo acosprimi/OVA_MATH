@@ -57,11 +57,11 @@ export class Estado {
   sandbox: { real: Progreso } | null = null;
   get enPruebas(): boolean { return this.sandbox !== null; }
   entrarPruebas(): void {
-    if (this.sandbox) return; this.guardar(true);
+    if (this.sandbox) return; this.guardar(true); this.cancelarGuardadoPendiente();
     const real = this.p, np = nuevoProgreso(); np.ajustes = real.ajustes; np.iniciado = true;
     this.sandbox = { real }; this.p = np; this.notificar();
   }
-  salirPruebas(): void { if (!this.sandbox) return; this.p = this.sandbox.real; this.sandbox = null; this.guardar(true); this.notificar(); }
+  salirPruebas(): void { if (!this.sandbox) return; this.cancelarGuardadoPendiente(); this.p = this.sandbox.real; this.sandbox = null; this.guardar(true); this.notificar(); }
   private timer: ReturnType<typeof setTimeout> | null = null;
 
   constructor(readonly store: SaveStore) {
@@ -78,8 +78,13 @@ export class Estado {
   suscribir(f: Oyente): void { this.oyentes.push(f); }
   notificar(): void { this.oyentes.forEach((f) => f()); }
 
+  /** Cada entrada/salida del modo de pruebas invalida los guardados diferidos: uno pendiente jamás puede escribir datos de otra «época». */
+  private epoca = 0;
+  private cancelarGuardadoPendiente(): void { if (this.timer) { clearTimeout(this.timer); this.timer = null; } this.epoca++; }
   guardar(ya = false): void {
-    const hacer = () => { if (this.sandbox) return; this.guardadoOk = this.store.save(this.p as unknown as Record<string, unknown>); };
+    if (this.sandbox) { this.cancelarGuardadoPendiente(); return; } // en pruebas NUNCA se escribe en el almacenamiento
+    const ep = this.epoca;
+    const hacer = () => { if (this.sandbox || ep !== this.epoca) return; this.timer = null; this.guardadoOk = this.store.save(this.p as unknown as Record<string, unknown>); };
     if (ya) { if (this.timer) { clearTimeout(this.timer); this.timer = null; } hacer(); return; }
     if (this.timer) clearTimeout(this.timer);
     this.timer = setTimeout(hacer, 400);

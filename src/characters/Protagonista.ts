@@ -103,6 +103,11 @@ function construirMalla(): THREE.BufferGeometry {
     { x: 0, y: 0.8, z: 0, rx: 0.1, rz: 0.07, c: C.pantalon }, { x: 0, y: 0.78, z: 0, rx: 0.01, rz: 0.01, c: C.pantalon },
   ];
   m.loft(torso, 18, (y) => pesos(y, 'chest', [[1.27, 'spine'], [1.07, 'hips']], 0.07));
+  // cuello alto de la chaqueta técnica (anillo abierto por delante) con ribete ámbar
+  m.loft([
+    { x: 0, y: 1.585, z: -0.004, rx: 0.062, rz: 0.062, c: C.chaquetaOsc }, { x: 0, y: 1.57, z: -0.004, rx: 0.066, rz: 0.066, c: C.chaquetaOsc },
+    { x: 0, y: 1.535, z: -0.002, rx: 0.088, rz: 0.084, c: C.chaquetaOsc }, { x: 0, y: 1.5, z: 0, rx: 0.115, rz: 0.098, c: C.chaqueta },
+  ], 14, (y) => pesos(y, 'head', [[1.58, 'neck'], [1.5, 'chest']], 0.03), [Math.PI / 2 + 0.55, Math.PI / 2 + Math.PI * 2 - 0.55]);
   // ---- cuello y cabeza ----
   m.loft([
     { x: 0, y: 1.62, z: 0.006, rx: 0.044, rz: 0.046, c: C.piel }, { x: 0, y: 1.57, z: 0.004, rx: 0.046, rz: 0.048, c: C.piel },
@@ -120,13 +125,15 @@ function construirMalla(): THREE.BufferGeometry {
   m.loft([pel(1.862, 0.099, 0.112), pel(1.82, 0.101, 0.116), pel(1.77, 0.101, 0.118), pel(1.72, 0.096, 0.112), pel(1.685, 0.085, 0.098), pel(1.665, 0.066, 0.075)], 14, () => [IDX.head!, 1, 0, 0], arco);
   m.esfera(0, 1.855, -0.118, 0.055, 0.05, 0.05, 'head', C.pelo, 8); // recogido
   m.esfera(0.035, 1.9, 0.098, 0.062, 0.02, 0.04, 'head', C.pelo, 8); m.esfera(-0.04, 1.895, 0.105, 0.05, 0.02, 0.035, 'head', C.pelo, 8); // flequillo
+  m.esfera(-0.085, 1.82, 0.075, 0.03, 0.055, 0.025, 'head', C.pelo, 6); m.esfera(0.09, 1.83, 0.065, 0.026, 0.05, 0.022, 'head', C.pelo, 6); // mechones sobre las sienes
+  m.esfera(0.0, 1.76, -0.125, 0.07, 0.085, 0.04, 'head', C.pelo, 8); // volumen de nuca
   m.esfera(0.098, 1.765, 0.0, 0.016, 0.03, 0.022, 'head', C.pielOsc, 6); m.esfera(-0.098, 1.765, 0.0, 0.016, 0.03, 0.022, 'head', C.pielOsc, 6); // orejas
   // ---- brazos ----
   for (const sx of [1, -1]) {
     const L = sx > 0 ? 'L' : 'R', x = sx * 0.235;
     const br: Anillo[] = [
       { x, y: 1.535, z: 0, rx: 0.04, rz: 0.04, c: C.chaqueta }, { x, y: 1.505, z: 0, rx: 0.07, rz: 0.07, c: C.chaqueta }, { x, y: 1.46, z: 0, rx: 0.082, rz: 0.078, c: C.chaqueta },
-      { x, y: 1.38, z: 0, rx: 0.07, rz: 0.07, c: C.chaqueta }, { x, y: 1.28, z: 0, rx: 0.062, rz: 0.062, c: C.chaqueta }, { x, y: 1.19, z: 0, rx: 0.057, rz: 0.057, c: C.chaqueta },
+      { x, y: 1.38, z: 0, rx: 0.07, rz: 0.07, c: C.chaqueta }, { x, y: 1.3, z: 0, rx: 0.064, rz: 0.064, c: C.chaqueta }, { x, y: 1.29, z: 0, rx: 0.0645, rz: 0.0645, c: C.ambar }, { x, y: 1.265, z: 0, rx: 0.0625, rz: 0.0625, c: C.ambar }, { x, y: 1.255, z: 0, rx: 0.062, rz: 0.062, c: C.chaqueta }, { x, y: 1.19, z: 0, rx: 0.057, rz: 0.057, c: C.chaqueta },
       { x, y: 1.1, z: 0, rx: 0.052, rz: 0.052, c: C.chaqueta }, { x, y: 1.015, z: 0, rx: 0.049, rz: 0.049, c: C.chaqueta }, { x, y: 0.985, z: 0, rx: 0.053, rz: 0.053, c: C.grafito },
       { x, y: 0.955, z: 0, rx: 0.053, rz: 0.053, c: C.grafito }, { x, y: 0.945, z: 0, rx: 0.039, rz: 0.04, c: C.piel }, { x, y: 0.905, z: 0, rx: 0.04, rz: 0.042, c: C.piel },
       { x, y: 0.89, z: 0, rx: 0.02, rz: 0.02, c: C.piel },
@@ -141,11 +148,13 @@ function construirMalla(): THREE.BufferGeometry {
     const pr: Anillo[] = [
       { x, y: 0.95, z: 0, rx: 0.1, rz: 0.1, c: C.pantalon }, { x, y: 0.86, z: 0, rx: 0.101, rz: 0.1, c: C.pantalon }, { x, y: 0.74, z: 0, rx: 0.089, rz: 0.089, c: C.pantalon },
       { x, y: 0.62, z: 0.004, rx: 0.075, rz: 0.077, c: C.pantalon }, { x, y: 0.52, z: 0.006, rx: 0.066, rz: 0.07, c: C.pantalon }, { x, y: 0.42, z: 0.0, rx: 0.062, rz: 0.064, c: C.pantalon },
-      { x, y: 0.3, z: 0, rx: 0.056, rz: 0.057, c: C.pantalon }, { x, y: 0.19, z: 0, rx: 0.056, rz: 0.057, c: C.pantalon }, { x, y: 0.15, z: 0, rx: 0.06, rz: 0.062, c: C.bota },
+      { x, y: 0.3, z: 0, rx: 0.056, rz: 0.057, c: C.pantalon }, { x, y: 0.19, z: 0, rx: 0.056, rz: 0.057, c: C.pantalon }, { x, y: 0.172, z: 0, rx: 0.06, rz: 0.062, c: C.bota }, { x, y: 0.165, z: 0, rx: 0.0615, rz: 0.0635, c: C.ambar }, { x, y: 0.145, z: 0, rx: 0.0615, rz: 0.0635, c: C.ambar }, { x, y: 0.138, z: 0, rx: 0.062, rz: 0.064, c: C.bota },
       { x, y: 0.12, z: 0, rx: 0.064, rz: 0.07, c: C.bota }, { x, y: 0.085, z: 0, rx: 0.066, rz: 0.074, c: C.bota }, { x, y: 0.05, z: 0.004, rx: 0.068, rz: 0.078, c: C.bota },
       { x, y: 0.022, z: 0.006, rx: 0.066, rz: 0.076, c: C.suela }, { x, y: 0.01, z: 0.006, rx: 0.03, rz: 0.04, c: C.suela },
     ];
     m.loft(pr, 12, (y) => pesos(y, 'hips', [[0.9, 'uleg' + L], [0.51, 'lleg' + L], [0.105, 'foot' + L]], y > 0.3 ? 0.07 : 0.035));
+    m.esfera(x, 0.52, 0.062, 0.062, 0.058, 0.032, 'lleg' + L, C.grafito, 8); // rodillera
+    m.esfera(x, 0.046, 0.15, 0.058, 0.04, 0.05, 'foot' + L, C.grafito, 8); // puntera reforzada
     m.esfera(x, 0.048, 0.085, 0.066, 0.046, 0.122, 'foot' + L, C.bota, 10);
     m.esfera(x, 0.014, 0.09, 0.07, 0.016, 0.128, 'foot' + L, C.suela, 8);
   }
@@ -229,6 +238,7 @@ function crearClips(): THREE.AnimationClip[] {
   ];
 }
 
+const LOCO = ['idle', 'walk', 'run'];
 export type Expresion = 'neutral' | 'concentrado' | 'sorpresa' | 'serio';
 
 export class Protagonista {
@@ -241,6 +251,7 @@ export class Protagonista {
   private boca: THREE.Mesh;
   private cejas: THREE.Mesh[] = [];
   private tBlink = 2;
+  private pesoLoco = [1, 0, 0]; private tLoco = 0; private roll = 0; private malla!: THREE.SkinnedMesh;
   private sombra: THREE.Mesh;
   triangulos = 0;
 
@@ -255,8 +266,8 @@ export class Protagonista {
       if (parent) bones[IDX[parent]!]!.add(b);
       bones.push(b); this.huesos[name] = b;
     }
-    const mat = new THREE.MeshLambertMaterial({ vertexColors: true });
-    const malla = new THREE.SkinnedMesh(geo, mat);
+    const mat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.82, metalness: 0.02 });
+    const malla = new THREE.SkinnedMesh(geo, mat); this.malla = malla;
     malla.add(bones[0]!); this.grupo.add(malla);
     malla.updateMatrixWorld(true);
     malla.bind(new THREE.Skeleton(bones));
@@ -278,20 +289,51 @@ export class Protagonista {
     add(head, esf, new THREE.MeshLambertMaterial({ color: 0xd49a73 }), 0, 1.743 - headY, 0.127).scale.set(0.014, 0.018, 0.017);
     this.boca = add(head, new THREE.BoxGeometry(0.044, 0.0065, 0.008), bas(0x7a3a35), 0, 1.683 - headY, 0.107);
 
-    const grafito = new THREE.MeshLambertMaterial({ color: C.grafito });
-    const ambar = new THREE.MeshLambertMaterial({ color: C.ambar });
-    // mochila compacta
+    const grafito = new THREE.MeshStandardMaterial({ color: C.grafito, roughness: 0.55, metalness: 0.25 });
+    const ambar = new THREE.MeshStandardMaterial({ color: C.ambar, roughness: 0.4, metalness: 0.55, emissive: 0x3a2204 });
+    const tela = new THREE.MeshStandardMaterial({ color: 0x3a464c, roughness: 0.9 });
+    const metal = new THREE.MeshStandardMaterial({ color: 0xb9c6c1, roughness: 0.3, metalness: 0.85 });
     const caja = (w: number, h: number, d: number, mt: THREE.Material, x: number, y: number, z: number, p: THREE.Object3D = chest) => add(p, new THREE.BoxGeometry(w, h, d), mt, x, y, z);
-    caja(0.3, 0.38, 0.13, grafito, 0, 0.0, -0.165); caja(0.26, 0.14, 0.05, new THREE.MeshLambertMaterial({ color: 0x3a464c }), 0, -0.08, -0.25);
+    const cil = (rt: number, rb: number, h: number, mt: THREE.Material, x: number, y: number, z: number, p: THREE.Object3D = chest, seg = 8) => add(p, new THREE.CylinderGeometry(rt, rb, h, seg), mt, x, y, z);
+    // mochila de campo: cuerpo, bolsillo, tapa ámbar, rollo de registro, cantimploras laterales, antena y parche reflectante
+    caja(0.3, 0.38, 0.13, grafito, 0, 0.0, -0.165); caja(0.26, 0.14, 0.05, tela, 0, -0.08, -0.25);
     caja(0.31, 0.03, 0.14, ambar, 0, 0.12, -0.165);
+    cil(0.04, 0.04, 0.34, tela, 0, 0.215, -0.17).rotation.z = Math.PI / 2; // rollo
+    for (const sx of [1, -1]) { cil(0.034, 0.034, 0.2, metal, sx * 0.185, -0.04, -0.17); cil(0.036, 0.036, 0.03, ambar, sx * 0.185, 0.07, -0.17); }
+    cil(0.004, 0.004, 0.3, metal, 0.12, 0.34, -0.2); add(chest, esf, ambar, 0.12, 0.49, -0.2).scale.setScalar(0.014);
+    caja(0.12, 0.06, 0.01, ambar, 0, 0.0, -0.236);
     for (const sx of [1, -1]) { caja(0.05, 0.36, 0.022, grafito, sx * 0.1, 0.1, 0.118); caja(0.05, 0.022, 0.3, grafito, sx * 0.1, 0.285, -0.02); caja(0.052, 0.02, 0.022, ambar, sx * 0.1, 0.02, 0.119); }
-    // credencial / dispositivo de identificación
-    const idTex = pantallaTex(64, 80, (c, w, h) => { c.fillStyle = '#e8ecdf'; c.fillRect(0, 0, w, h); c.fillStyle = '#17606b'; c.fillRect(0, 0, w, 20); c.fillStyle = '#fff'; c.font = 'bold 12px sans-serif'; c.fillText('CES-07', 8, 15); c.fillStyle = '#28343a'; c.fillRect(8, 28, 22, 26); c.fillRect(36, 30, 20, 4); c.fillRect(36, 40, 16, 4); c.fillStyle = '#d04a3c'; c.fillRect(0, h - 10, w, 10); }).tex;
-    const badge = add(chest, new THREE.PlaneGeometry(0.06, 0.075), new THREE.MeshBasicMaterial({ map: idTex }), -0.085, 0.0, 0.1275);
+    caja(0.2, 0.018, 0.012, grafito, 0, 0.0, 0.123); // correa de pecho
+    // cinturón técnico con bolsa de herramientas (sobre la cadera)
+    const hips = this.huesos.hips!;
+    caja(0.37, 0.035, 0.25, grafito, 0, 0.06, 0, hips); caja(0.04, 0.036, 0.02, ambar, 0, 0.06, 0.128, hips);
+    caja(0.09, 0.1, 0.07, tela, 0.2, 0.0, 0.02, hips); caja(0.092, 0.015, 0.072, ambar, 0.2, 0.052, 0.02, hips);
+    // gafas de campo subidas a la frente (personalidad): banda + lentes ámbar con reflejo turquesa
+    const banda = add(head, new THREE.TorusGeometry(0.108, 0.009, 6, 20), grafito, 0, 0.245, 0.0); banda.rotation.x = Math.PI / 2; banda.scale.set(0.97, 1.09, 1);
+    for (const sx of [1, -1]) {
+      const lente = cil(0.027, 0.027, 0.014, new THREE.MeshStandardMaterial({ color: 0xe5a84b, roughness: 0.1, metalness: 0.7, emissive: 0x2a1a02 }), sx * 0.04, 0.268, 0.1, head, 12); lente.rotation.x = Math.PI / 2 - 0.35;
+      const aro = cil(0.031, 0.031, 0.012, grafito, sx * 0.04, 0.267, 0.098, head, 12); aro.rotation.x = Math.PI / 2 - 0.35;
+    }
+    caja(0.02, 0.016, 0.014, grafito, 0, 0.265, 0.104, head);
+    // auricular/comunicador en la oreja derecha con piloto turquesa
+    cil(0.014, 0.014, 0.02, grafito, -0.108, 0.165, 0.0, head, 8).rotation.z = Math.PI / 2; add(head, esf, new THREE.MeshBasicMaterial({ color: 0x2ab7bd }), -0.12, 0.165, 0.0).scale.setScalar(0.006);
+    // credencial CES-07 con cordón (ID parcialmente ilegible: no adelanta la revelación)
+    const idTex = pantallaTex(128, 160, (c, w, h) => {
+      c.fillStyle = '#e8ecdf'; c.fillRect(0, 0, w, h); c.fillStyle = '#17606b'; c.fillRect(0, 0, w, 38);
+      c.fillStyle = '#fff'; c.font = 'bold 24px sans-serif'; c.fillText('CES-07', 12, 29);
+      c.fillStyle = '#28343a'; c.fillRect(12, 50, 46, 54); c.fillStyle = '#c78d66'; c.beginPath(); c.arc(35, 70, 11, 0, 7); c.fill(); c.fillStyle = '#17606b'; c.fillRect(19, 84, 32, 20);
+      c.fillStyle = '#28343a'; c.font = 'bold 13px sans-serif'; c.fillText('INVESTIGADOR', 12, 124); c.font = '12px monospace'; c.fillText('ID-04\u2022\u2022', 66, 66); c.fillStyle = '#9aa6a2'; c.fillRect(66, 76, 46, 4); c.fillRect(66, 86, 34, 4);
+      c.fillStyle = '#d04a3c'; c.fillRect(0, h - 14, w, 14);
+    }).tex;
+    const badge = add(chest, new THREE.PlaneGeometry(0.066, 0.082), new THREE.MeshBasicMaterial({ map: idTex }), -0.035, -0.02, 0.134);
     badge.rotation.y = 0.0;
+    const c1 = caja(0.008, 0.22, 0.006, ambar, -0.055, 0.11, 0.132); c1.rotation.z = 0.18;
+    const c2 = caja(0.008, 0.23, 0.006, ambar, -0.0075, 0.11, 0.132); c2.rotation.z = -0.245;
     const farmL = this.huesos.farmL!;
     caja(0.07, 0.045, 0.075, grafito, 0, -0.17, 0, farmL);
     add(farmL, new THREE.PlaneGeometry(0.045, 0.045), new THREE.MeshBasicMaterial({ color: 0x2ab7bd }), 0, -0.1465, 0).rotation.x = -Math.PI / 2;
+    // hombreras ámbar de identificación (parche reflectante)
+    for (const sx of [1, -1]) caja(0.075, 0.012, 0.09, ambar, sx * 0.235, 0.075, 0);
     // sombra falsa (barata)
     const sg = pantallaTex(64, 64, (c) => { const r = c.createRadialGradient(32, 32, 2, 32, 32, 30); r.addColorStop(0, 'rgba(0,0,0,.55)'); r.addColorStop(1, 'rgba(0,0,0,0)'); c.fillStyle = r; c.fillRect(0, 0, 64, 64); });
     this.sombra = new THREE.Mesh(new THREE.PlaneGeometry(0.9, 0.9), new THREE.MeshBasicMaterial({ map: sg.tex, transparent: true, depthWrite: false }));
@@ -311,10 +353,45 @@ export class Protagonista {
   reproducir(nombre: string, fade = 0.18): void {
     if (nombre === this.actual) return;
     const nuevo = this.acciones.get(nombre); if (!nuevo) return;
-    const viejo = this.acciones.get(this.actual);
-    nuevo.reset().setEffectiveWeight(1).play();
-    if (viejo) viejo.crossFadeTo(nuevo, fade, false);
+    if (this.actual === 'loco') {
+      // se sale de la locomoción mezclada: se funden las tres acciones y entra la nueva
+      for (const n of LOCO) { const a = this.acciones.get(n)!; if (n !== nombre) a.fadeOut(fade); }
+      nuevo.reset().play().fadeIn(fade);
+    } else {
+      const viejo = this.acciones.get(this.actual);
+      nuevo.reset().setEffectiveWeight(1).play();
+      if (viejo) viejo.crossFadeTo(nuevo, fade, false);
+    }
     this.actual = nombre;
+  }
+
+  /**
+   * Locomoción continua: mezcla inercial idle ↔ caminar ↔ correr con la FASE de las dos marchas sincronizada y la cadencia
+   * proporcional a la velocidad REAL sobre el suelo (evita deslizamiento de pies y saltos al cambiar de paso).
+   * giro = velocidad angular del cuerpo (rad/s): inclina ligeramente el torso hacia el interior de la curva.
+   */
+  locomocion(vh: number, giro: number, dt: number): void {
+    const [ai, aw, ar] = LOCO.map((n) => this.acciones.get(n)!) as [THREE.AnimationAction, THREE.AnimationAction, THREE.AnimationAction];
+    if (this.actual !== 'loco') {
+      const i0 = LOCO.indexOf(this.actual), viejo = this.acciones.get(this.actual);
+      if (i0 >= 0) { this.pesoLoco = [0, 0, 0]; this.pesoLoco[i0] = 1; this.tLoco = 1; } // ya sonaba una de las tres: continuidad total
+      else { this.pesoLoco = [1, 0, 0]; this.tLoco = 0; viejo?.fadeOut(0.2); } // se funde desde salto/aterrizaje/interacción (los pesos suman 1)
+      [ai, aw, ar].forEach((a, i) => { if (i0 !== i) a.reset(); a.play(); a.setEffectiveWeight(i0 >= 0 ? this.pesoLoco[i]! : 0.0001); });
+      this.actual = 'loco';
+    }
+    const sm = (a: number, b: number, x: number) => { const t = Math.max(0, Math.min(1, (x - a) / (b - a))); return t * t * (3 - 2 * t); };
+    const mov = sm(0.15, 0.7, vh), run = sm(2.9, 3.9, vh);
+    const tgt = [1 - mov, mov * (1 - run), mov * run], k = 1 - Math.exp(-11 * dt);
+    this.tLoco += dt; const g = Math.min(1, this.tLoco / 0.2);
+    LOCO.forEach((_, i) => { this.pesoLoco[i] = this.pesoLoco[i]! + (tgt[i]! - this.pesoLoco[i]!) * k; });
+    [ai, aw, ar].forEach((a, i) => a.setEffectiveWeight(Math.max(0.0001, this.pesoLoco[i]! * g)));
+    // ciclos por segundo comunes a ambas marchas (caminar: 1 s/ciclo a 1,75 m/s · correr: 0,66 s/ciclo a 4,6 m/s)
+    const cWalk = Math.max(0.45, Math.min(1.35, vh / 1.75)), cRun = Math.max(0.6, Math.min(1.5, vh / 4.6)) / 0.66;
+    const cps = cWalk * (1 - run) + cRun * run;
+    aw.setEffectiveTimeScale(cps * 1.0); ar.setEffectiveTimeScale(cps * 0.66);
+    ar.time = (aw.time % 1.0) * 0.66; // misma fase: los pies no se «cruzan» al mezclar
+    const roll = Math.max(-0.12, Math.min(0.12, -giro * Math.min(vh, 4.5) * 0.014));
+    this.roll += (roll - this.roll) * (1 - Math.exp(-8 * dt)); this.malla.rotation.z = this.roll;
   }
   get animacion(): string { return this.actual; }
   terminada(nombre: string): boolean { const a = this.acciones.get(nombre); return !!a && a.time >= a.getClip().duration - 0.02; }

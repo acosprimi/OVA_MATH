@@ -80,6 +80,28 @@ export class AudioFx {
     const s = c.createBufferSource(); s.buffer = this.buffer; const f = c.createBiquadFilter(); f.type = 'lowpass'; f.frequency.value = freq; const g = c.createGain();
     g.gain.setValueAtTime(vol, t); g.gain.exponentialRampToValueAtTime(0.0001, t + dur); s.connect(f).connect(g).connect(this.gFx); s.start(t, Math.random()); s.stop(t + dur + 0.02);
   }
+  /** Colchón armónico (canal de música). */
+  private pad(fs: number[], dur: number, vol = 0.55, tipo: OscillatorType = 'sine', ret = 0): void {
+    if (!this.ctx || this.estado !== 'activo' || !this.musica) return; const c = this.ctx, t = c.currentTime + ret;
+    for (const f of fs) {
+      const o = c.createOscillator(), g = c.createGain(), lp = c.createBiquadFilter(); o.type = tipo; o.frequency.value = f; o.detune.value = (Math.random() - 0.5) * 8; lp.type = 'lowpass'; lp.frequency.value = 900;
+      g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(vol / fs.length, t + dur * 0.4); g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
+      o.connect(lp).connect(g).connect(this.gMus); o.start(t); o.stop(t + dur + 0.1);
+    }
+  }
+  /** Piezas breves para las cinemáticas: se generan por código (sin archivos) y respetan el canal «Música». */
+  cine(t: 'misterio' | 'esperanza' | 'tension' | 'revelacion' | 'calma' | 'activacion'): void {
+    switch (t) {
+      case 'misterio': this.pad([110, 130.8, 164.8], 9, 1); this.pad([55], 9, 0.8); break;
+      case 'calma': this.pad([130.8, 196, 246.9], 9, 0.9); break;
+      case 'esperanza': this.pad([130.8, 196, 261.6, 329.6], 9, 1); this.pad([523.3], 5, 0.25, 'triangle', 1.5); break;
+      case 'tension': this.pad([87.3, 92.5, 130.8], 8, 1, 'triangle'); this.latido(); break;
+      case 'revelacion': this.pad([98, 146.8, 185, 196], 11, 1.1, 'sawtooth'); this.pad([49], 11, 0.9); break;
+      case 'activacion': this.tono(110, 440, 1.4, 'sawtooth', 0.08); this.pad([146.8, 220, 293.7], 8, 0.9, 'triangle', 0.6); break;
+    }
+  }
+  /** Latido grave (dos golpes). */
+  latido(): void { this.tono(62, 38, 0.22, 'sine', 0.35); this.tono(58, 36, 0.26, 'sine', 0.28, 0.22); }
   clic(): void { this.tono(660, 880, 0.07, 'triangle', 0.18); }
   ok(): void { this.tono(520, 660, 0.12, 'triangle', 0.25); this.tono(780, 990, 0.18, 'triangle', 0.25, 0.1); }
   mal(): void { this.tono(220, 150, 0.28, 'sawtooth', 0.14); }

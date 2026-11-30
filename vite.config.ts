@@ -1,18 +1,19 @@
-import { defineConfig } from 'vite';
-import { viteSingleFile } from 'vite-plugin-singlefile';
+import path from "path";
+import { fileURLToPath } from "url";
+import tailwindcss from "@tailwindcss/vite";
+import react from "@vitejs/plugin-react";
+import { defineConfig } from "vite";
+import { viteSingleFile } from "vite-plugin-singlefile";
 
-// Entrega: un único HTML autónomo (Documento 4, §14).
-// Validado en Chromium de escritorio (Fase 1); pendiente de validar en Android real.
+const __filename = fileURLToPath(import.meta.url);
+const __dirname = path.dirname(__filename);
+
+// https://vite.dev/config/
 export default defineConfig({
-  base: './',
-  plugins: [viteSingleFile()],
-  build: {
-    target: 'es2020',
-    assetsInlineLimit: Number.MAX_SAFE_INTEGER, // integrar GLB/audio/imágenes
-    copyPublicDir: false, // public/ es solo fuente de desarrollo; dist/ debe contener únicamente index.html
-    cssCodeSplit: false,
-    chunkSizeWarningLimit: 100000,
-    modulePreload: false,
-    rollupOptions: { output: { inlineDynamicImports: true } },
+  plugins: [react(), tailwindcss(), viteSingleFile()],
+  resolve: {
+    alias: {
+      "@": path.resolve(__dirname, "src"),
+    },
   },
 });

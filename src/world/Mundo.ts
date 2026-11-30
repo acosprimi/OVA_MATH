@@ -640,12 +640,33 @@ export class Mundo {
 
   /* ---------------- Ciclo ---------------- */
   /** Muestra la zona actual y sus vecinas; el resto se oculta (ahorra dibujo). */
+  /** Arquitectura lejana simplificada: un volumen sencillo por habitación NO cargada (1 material compartido). Evita que el complejo «desaparezca»
+      de golpe al alejarse y permite apreciar su magnitud sin construir ni dibujar el detalle. Se descarta si se solapa con una habitación visible. */
+  private siluetas = new Map<string, THREE.Mesh>(); private siluetaMat: THREE.MeshBasicMaterial | null = null;
+  private crearSiluetas(): void {
+    if (this.siluetaMat) return;
+    this.siluetaMat = new THREE.MeshBasicMaterial({ color: 0x143e46, fog: true });
+    for (const z of this.plano.zonas) {
+      if (z.id === 'exterior') continue;
+      const r = z.rects[0]; if (!r) continue; const alto = Math.max(3.2, z.y1 - z.y0);
+      const m = new THREE.Mesh(new THREE.BoxGeometry(Math.abs(r[2] - r[0]) * 0.98, alto, Math.abs(r[3] - r[1]) * 0.98), this.siluetaMat);
+      m.position.set((r[0] + r[2]) / 2, z.y0 + alto / 2, (r[1] + r[3]) / 2); m.matrixAutoUpdate = false; m.updateMatrix(); m.visible = false; m.name = 'silueta_' + z.id;
+      this.grupo.add(m); this.siluetas.set(z.id, m);
+    }
+  }
+  private actualizarSiluetas(vis: Set<string>): void {
+    this.crearSiluetas();
+    const sola = (a: ZonaDef, b: ZonaDef) => a.rects.some((p) => b.rects.some((q) => p[0] < q[2] - 0.1 && p[2] > q[0] + 0.1 && p[1] < q[3] - 0.1 && p[3] > q[1] + 0.1)) && a.y0 < b.y1 - 0.1 && a.y1 > b.y0 + 0.1;
+    const zv = this.plano.zonas.filter((z) => vis.has(z.id));
+    this.siluetas.forEach((m, id) => { const z = this.plano.zonas.find((q) => q.id === id)!; m.visible = !vis.has(id) && !zv.some((v) => sola(z, v)); });
+  }
   mostrar(zonaId: string | null, extra: string[] = []): void {
     const vis = new Set<string>(extra);
     if (zonaId) { for (const v of this.vecindad(zonaId, this.radio)) vis.add(v); }
     else ['atrio', 'vestibulo', 'exterior'].forEach((v) => vis.add(v));
     for (const v of vis) this.construirZona(v); // bajo demanda: solo se construye lo que se va a ver
     this.zonas.forEach((g, k) => { g.visible = vis.has(k); if (vis.has(k)) this.vistoEn.set(k, this.reloj); });
+    this.actualizarSiluetas(vis);
     this.lluviaOn = (vis.has('exterior') || vis.has('vestibulo') || zonaId === 'atrio') && this.efectos >= 1;
     if (this.lluvia) this.lluvia.visible = this.lluviaOn;
   }

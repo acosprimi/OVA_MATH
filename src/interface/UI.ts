@@ -69,7 +69,8 @@ export class UI {
     e.sub = h('div', { id: 'sub', hidden: true, 'aria-live': 'polite' }, e.subQ, e.subT);
     e.cineTitulo = h('div', { id: 'cine-titulo' });
     e.omitir = h('button', { id: 'omitir', class: 'btn sec', type: 'button', 'aria-label': 'Saltar cinemática' }, 'Saltar cinemática ⏭');
-    e.cine = h('div', { id: 'cine', hidden: true }, h('div', { class: 'barra sup' }), h('div', { class: 'barra inf' }), e.cineTitulo, e.omitir);
+    e.cineRotulo = h('div', { id: 'cine-rotulo', 'aria-hidden': 'true' });
+    e.cine = h('div', { id: 'cine', hidden: true }, h('div', { class: 'barra sup' }), h('div', { class: 'barra inf' }), e.cineTitulo, e.cineRotulo, e.omitir);
     e.fundido = h('div', { id: 'fundido' });
     e.toast = h('div', { id: 'toast', role: 'status' });
     e.orient = h('div', { id: 'orient', hidden: true }, h('div', null, h('div', { class: 'tel' }, '📱↻'), h('p', null, 'Gira tu dispositivo a horizontal para explorar.'), h('button', { class: 'btn sec', type: 'button', onclick: () => { e.orient!.hidden = true; e.orient!.dataset.omitido = '1'; } }, 'Continuar así')));
@@ -108,7 +109,10 @@ export class UI {
   toast(t: string, ms = 3200): void { const e = this.els.toast!; e.textContent = t; e.classList.add('v'); if (this.toastT) clearTimeout(this.toastT); this.toastT = setTimeout(() => e.classList.remove('v'), ms); }
   fundido(o: number, ms = 600): void { const f = this.els.fundido!; f.style.transition = `opacity ${ms}ms`; f.style.opacity = String(o); }
   cargaProgreso(p: number, txt: string): void { ($('carga-barra') as HTMLElement).style.width = `${p * 100}%`; $('carga-txt').textContent = txt; }
-  ocultarCarga(): void { this.els.carga!.classList.add('fuera'); setTimeout(() => this.els.carga!.remove(), 700); }
+  /** La pantalla de carga se reutiliza (el 3D se crea bajo demanda): se oculta, no se destruye. */
+  ocultarCarga(): void { const c = this.els.carga!; c.classList.add('fuera'); window.clearTimeout(this.cargaT); this.cargaT = window.setTimeout(() => { if (c.classList.contains('fuera')) c.hidden = true; }, 700); }
+  mostrarCarga(txt: string): void { const c = this.els.carga!; window.clearTimeout(this.cargaT); c.hidden = false; if (!c.isConnected) this.root.append(c); void c.offsetWidth; c.classList.remove('fuera'); this.cargaProgreso(0.02, txt); c.querySelector('.carga-vigia')?.remove(); }
+  private cargaT = 0;
   aplicarAjustesVisuales(aj: Ajustes): void {
     document.body.classList.toggle('contraste', aj.contraste); document.body.classList.toggle('texto-grande', aj.textoGrande); document.body.classList.toggle('mov-reducido', aj.movReducido); document.body.classList.toggle('zurdo', aj.zurdo); this.els.bGuia!.classList.toggle('activo', aj.guiaNavegacion);
     document.documentElement.style.setProperty('--btn', String(aj.tamBotones));
@@ -139,20 +143,23 @@ export class UI {
 
   menuPrincipal(listo: boolean, aviso = ''): void {
     const m = this.els.menu!, a = this.a; m.hidden = false; m.innerHTML = '';
-    const btn = (t: string, f: () => void, cls = 'btn menu-b', dis = false) => h('button', { class: cls, type: 'button', disabled: dis || null, onclick: () => { a.clic(); f(); } }, t);
+    const btn = (t: string, f: () => void, cls = 'btn menu-b', dis = false, sub = '') => h('button', { class: cls, type: 'button', disabled: dis || null, onclick: () => { a.clic(); f(); } }, h('span', { class: 'mb-t' }, t), sub ? h('small', { class: 'mb-s' }, sub) : null);
     const hay = this.estado.hayProgreso;
+    // La pantalla completa se solicita SIEMPRE antes de cualquier carga asíncrona, dentro del gesto de la persona usuaria.
+    const jugar = (continuar: boolean) => { this.fsEntrar(); this.cerrarMenu(continuar ? a.continuar : a.nueva); };
     const nueva = () => { this.fsEntrar(); if (hay && !confirm('Se perderá el progreso guardado. ¿Empezar una nueva investigación?')) return; this.cerrarMenu(a.nueva); };
-    if (this.pantallaCompletaDisponible) m.append(
-      h('button', { class: 'ib menu-fs', type: 'button', 'aria-label': 'Pantalla completa', title: 'Pantalla completa', onclick: () => { a.clic(); this.pantallaCompleta(); } }, '⛶'));
     m.append(
+      h('div', { class: 'menu-fondo', 'aria-hidden': 'true' }, h('i', { class: 'mf-malla' }), h('i', { class: 'mf-halo' })),
+      ...(this.pantallaCompletaDisponible ? [h('button', { class: 'ib menu-fs', type: 'button', 'aria-label': 'Pantalla completa', title: 'Pantalla completa', onclick: () => { a.clic(); this.pantallaCompleta(); } }, '⛶')] : []),
       h('div', { class: 'menu-cont' },
         h('div', { class: 'titulo' }, h('small', null, 'CENTRO EXPERIMENTAL SINÚ · CES-07'), h('h1', null, 'SINÚ QUEST'), h('p', null, 'El misterio de los siete registros')),
         aviso ? h('p', { class: 'h2d-aviso' }, '⚠ ', aviso) : null,
         h('div', { class: 'menu-lista' },
-          btn(!listo ? 'Preparando el centro…' : hay ? '▶ Continuar' : '▶ Iniciar', () => { this.fsEntrar(); this.cerrarMenu(hay ? a.continuar : a.nueva); }, 'btn menu-b pri', !listo),
-          btn('📚 Contenidos', () => this.contenidos()), btn('⚙ Configuración', () => this.config()), btn('ℹ Créditos', () => this.creditos()),
-          hay && listo ? btn('Nueva investigación', nueva, 'btn menu-b ter') : null),
-        h('small', { class: 'pie-menu' }, `Datos simulados con fines educativos. Guardado: ${this.estado.store.status === 'persistente' ? 'persistente en este navegador' : 'solo esta sesión (usa «Datos» → «Exportar respaldo»)'}.`)));
+          hay ? btn('▶ Continuar', () => jugar(true), 'btn menu-b pri', !listo, 'Retomar la investigación guardada') : btn('▶ Jugar', () => jugar(false), 'btn menu-b pri', !listo, 'Aventura 3D · comienza la investigación'),
+          hay ? btn('Nueva investigación', nueva, 'btn menu-b ter', !listo) : null,
+          btn('◫ Modo 2D', () => { this.fsEntrar(false); this.cerrarMenu(a.modo2d); }, 'btn menu-b', false, 'Terminal científica · sin 3D ni WebGL · mismo progreso'),
+          h('div', { class: 'menu-fila' }, btn('📚 Contenidos', () => this.contenidos()), btn('⚙ Configuración', () => this.config()), btn('ℹ Créditos', () => this.creditos()), this.pantallaCompletaDisponible ? btn('⛶ Pantalla completa', () => this.pantallaCompleta()) : null)),
+        h('small', { class: 'pie-menu' }, `Datos simulados con fines educativos. Funciona sin conexión. Guardado: ${this.estado.store.status === 'persistente' ? 'persistente en este navegador' : 'solo esta sesión (usa «Datos» → «Exportar respaldo»)'}.`)));
   }
 
   /** «Contenidos»: Centro de conocimiento del CES-07 (portada, biblioteca, lecciones, vídeos, lecturas, simuladores, glosario…). Pausa el 3D mientras está abierto. */
@@ -229,6 +236,7 @@ export class UI {
     const ta = h('textarea', { class: 'campo texto', rows: 5, spellcheck: 'false', 'aria-label': 'Respaldo JSON', placeholder: 'Aquí aparece el respaldo. Pega uno para importarlo.' }) as HTMLTextAreaElement;
     const res = h('p', { role: 'status', class: 'nota' });
     const exportar = () => { est.guardar(true); const j = est.store.exportJson(); if (!j) { res.textContent = 'No hay progreso que exportar todavía.'; return; } ta.value = j; try { const bl = new Blob([j], { type: 'application/json' }); const u = URL.createObjectURL(bl); const l = h('a', { href: u, download: `sinuquest-respaldo-${new Date().toISOString().slice(0, 10)}.json` }); document.body.append(l); l.click(); l.remove(); setTimeout(() => URL.revokeObjectURL(u), 4000); res.textContent = 'Respaldo generado. Si la descarga no se inició, copia el texto de la caja.'; } catch { res.textContent = 'Copia el texto de la caja y guárdalo en un archivo.'; } };
+    if (est.enPruebas) { this.panel('Datos y respaldo', h('div', null, h('p', { class: 'fb info' }, '🧪 Modo de pruebas activo: el guardado, la exportación, la importación y el reinicio están deshabilitados para proteger la partida real. Sal del modo de pruebas para usar esta sección.'))); return; }
     const cont = h('div', null, estado, h('div', { class: 'fila' },
       h('button', { class: 'btn sec', type: 'button', onclick: () => { res.textContent = a.guardar() ? '✔ Guardado verificado en el navegador.' : '⚠ No se pudo guardar de forma persistente. Usa «Exportar respaldo».'; } }, '💾 Guardar ahora'), h('button', { class: 'btn sec', type: 'button', onclick: exportar }, '⬇ Exportar respaldo')), ta,
       h('div', { class: 'fila' }, h('button', { class: 'btn sec', type: 'button', onclick: () => { const e = a.importar(ta.value); res.textContent = e ?? '✔ Progreso importado.'; } }, '⬆ Importar pegado'),
@@ -273,15 +281,16 @@ export class UI {
     const sc = (a: (boolean | null)[]) => (a.length ? `${a.filter(Boolean).length}/${a.length}` : '—');
     const textos: string[] = [];
     for (const [id, a] of Object.entries(e.p.act)) for (const [k, v] of Object.entries(a.evidencias)) if (typeof v === 'string' && v.length > 20) textos.push(`<li><b>${esc(id)} · ${esc(k)}:</b> ${esc(v)}</li>`);
-    const html = `<div class="informe"><p class="nota">Evidencias de desempeño dentro del OVA; no son prueba suficiente de una mejora educativa general. Las respuestas abiertas no se califican automáticamente.</p>
+    const pru = e.enPruebas;
+    const html = `<div class="informe">${pru ? '<p class="fb info"><b>🧪 DIAGNÓSTICO TÉCNICO — MODO DE PRUEBAS.</b> Estos datos se generaron con accesos directos y NO son resultados educativos reales. No se guardan ni se mezclan con la partida del estudiante.</p>' : ''}<p class="nota">Evidencias de desempeño dentro del OVA; no son prueba suficiente de una mejora educativa general. Las respuestas abiertas no se califican automáticamente.</p>
       <table class="tabla"><tbody><tr><td>Registros recuperados</td><td><b>${inf.registros}/7</b></td></tr><tr><td>Actividades completadas</td><td><b>${inf.completadas}/${inf.totalActs}</b></td></tr>
       <tr><td>Pasos acertados al primer intento</td><td>${inf.primero}/${inf.pasos}</td></tr><tr><td>Respuestas corregidas tras errar</td><td>${inf.corregidas}</td></tr><tr><td>Pistas utilizadas</td><td>${inf.pistas}</td></tr><tr><td>Diagnóstico (retos correctos)</td><td>${sc(dg)}</td></tr><tr><td>Verificación final (retos correctos)</td><td>${sc(fn)}</td></tr></tbody></table>
       <h3>Resultados matemáticos de la serie simulada</h3><p>Máximo ${f(r.maximo.nivel)} m (${r.maximo.dia}) · mínimo ${f(r.minimo.nivel)} m (${r.minimo.dia}) · rango ${f(r.rango)} m · variación neta ${formatear(r.variacionNeta, 1, true)} m · tasa media ${formatear(r.tasaMedia, 2, true)} m/día.</p>
       <h3>Capítulos</h3><ul>${Object.entries(CAPITULOS).map(([n, c]) => `<li>${e.flag('ch' + n) ? '✔' : '○'} Capítulo ${n}: ${esc(c.titulo)}</li>`).join('')}</ul>
       <h3>Explicaciones escritas (para revisión docente)</h3>${textos.length ? `<ul>${textos.join('')}</ul>` : '<p class="nota">Aún no hay explicaciones.</p>'}</div>`;
-    const texto = () => `SINÚ QUEST — INFORME\nRegistros: ${inf.registros}/7\nActividades: ${inf.completadas}/${inf.totalActs}\nPrimer intento: ${inf.primero}/${inf.pasos}\nCorregidas: ${inf.corregidas}\nPistas: ${inf.pistas}\nDiagnóstico: ${sc(dg)}\nFinal: ${sc(fn)}\n\n` + Object.entries(e.p.act).flatMap(([id, a]) => Object.entries(a.evidencias).map(([k, v]) => `${id}.${k}: ${typeof v === 'string' ? v : JSON.stringify(v)}`)).join('\n');
-    const descargar = () => { const bl = new Blob([texto()], { type: 'text/plain;charset=utf-8' }); const u = URL.createObjectURL(bl); const l = h('a', { href: u, download: 'sinuquest-informe.txt' }); document.body.append(l); l.click(); l.remove(); setTimeout(() => URL.revokeObjectURL(u), 4000); };
-    const p = this.panel('Informe', html, [h('button', { class: 'btn sec', type: 'button', onclick: descargar }, '⬇ Exportar informe (.txt)'), h('button', { class: 'btn sec', type: 'button', onclick: () => { const ta = h('textarea', { class: 'campo texto', rows: 8 }) as HTMLTextAreaElement; ta.value = texto(); p.el.append(ta); ta.select(); try { document.execCommand('copy'); } catch { /* manual */ } } }, '📋 Mostrar texto para copiar')]);
+    const texto = () => `${pru ? 'SINÚ QUEST — DIAGNÓSTICO TÉCNICO (MODO DE PRUEBAS). NO ES UN RESULTADO EDUCATIVO REAL.' : 'SINÚ QUEST — INFORME'}\nRegistros: ${inf.registros}/7\nActividades: ${inf.completadas}/${inf.totalActs}\nPrimer intento: ${inf.primero}/${inf.pasos}\nCorregidas: ${inf.corregidas}\nPistas: ${inf.pistas}\nDiagnóstico: ${sc(dg)}\nFinal: ${sc(fn)}\n\n` + Object.entries(e.p.act).flatMap(([id, a]) => Object.entries(a.evidencias).map(([k, v]) => `${id}.${k}: ${typeof v === 'string' ? v : JSON.stringify(v)}`)).join('\n');
+    const descargar = () => { const bl = new Blob([texto()], { type: 'text/plain;charset=utf-8' }); const u = URL.createObjectURL(bl); const l = h('a', { href: u, download: pru ? 'sinuquest-DIAGNOSTICO-TECNICO-pruebas.txt' : 'sinuquest-informe.txt' }); document.body.append(l); l.click(); l.remove(); setTimeout(() => URL.revokeObjectURL(u), 4000); };
+    const p = this.panel('Informe', html, [h('button', { class: 'btn sec', type: 'button', onclick: descargar }, pru ? '⬇ Exportar DIAGNÓSTICO TÉCNICO (.txt)' : '⬇ Exportar informe (.txt)'), h('button', { class: 'btn sec', type: 'button', onclick: () => { const ta = h('textarea', { class: 'campo texto', rows: 8 }) as HTMLTextAreaElement; ta.value = texto(); p.el.append(ta); ta.select(); try { document.execCommand('copy'); } catch { /* manual */ } } }, '📋 Mostrar texto para copiar')]);
   }
 
   /** Panel de ayuda opcional de NODO-7: 3 niveles (orientación, procedimiento, pista específica). */

@@ -195,7 +195,7 @@ export function labMesa(ctx: Ctx): Paso[] {
     },
     {
       id: 'puntos', titulo: 'Ubicar los siete puntos', seccion: 'plano',
-      intro: 'Selecciona un día y toca el plano a la altura de su registro. También puedes ajustar el valor con los botones ± o escribirlo (alternativa numérica).',
+      intro: 'Arrastra con el dedo o el ratón el punto de cada día hasta la altura de su registro (la cuadrícula marca saltos de 0,1 m). Para ajustes finos usa los botones ± o escribe el valor.',
       render: (host) => {
         let dia = 0; const plot = h('div', { class: 'plot' }), chips = h('div', { class: 'chips' }), tab = h('div', { class: 'datos-ref' });
         const num = h('input', { class: 'campo corto', type: 'text', inputmode: 'decimal', 'aria-label': 'Valor del día seleccionado', placeholder: '0,0' }) as HTMLInputElement;
@@ -205,7 +205,16 @@ export function labMesa(ctx: Ctx): Paso[] {
           chips.innerHTML = ''; dias.forEach((dd, i) => chips.append(h('button', { type: 'button', class: `chip ${i === dia ? 'sel' : ''} ${mia[i] !== null ? 'hecho' : ''}`, onclick: () => { dia = i; pintar(); } }, dd.slice(0, 3))));
           tab.innerHTML = `<b>Tabla</b>${tablaHtml(ds, undefined)}`; num.value = mia[dia] === null ? '' : f(mia[dia]!);
         };
-        plot.addEventListener('click', (e) => { const sv = plot.querySelector('svg'); if (!sv) return; const r = sv.getBoundingClientRect(); const vy = ((e.clientY - r.top) / r.height) * g0.h; fijar(g0.inv(vy)); const sig = mia.findIndex((v, i) => v === null && i > dia); if (sig >= 0) dia = sig; pintar(); });
+        // Arrastre directo: se toca/arrastra el punto del día más cercano en X y la altura sigue al dedo con ajuste a la cuadrícula de 0,1 m
+        // (el ajuste es solo de rejilla: nunca se acerca a la respuesta correcta). Mover no cuenta como intento; solo «Comprobar».
+        plot.style.touchAction = 'none'; plot.style.cursor = 'ns-resize'; let arrastra = false;
+        const coord = (e: PointerEvent) => { const sv = plot.querySelector('svg'); if (!sv) return null; const r = sv.getBoundingClientRect(); return { vx: ((e.clientX - r.left) / r.width) * g0.w, vy: ((e.clientY - r.top) / r.height) * g0.h }; };
+        plot.addEventListener('pointerdown', (e) => { const c = coord(e); if (!c) return; arrastra = true; try { plot.setPointerCapture(e.pointerId); } catch { /* sin captura */ } dia = Math.max(0, Math.min(dias.length - 1, Math.round(((c.vx - g0.M.l) / g0.iw) * (dias.length - 1)))); fijar(g0.inv(c.vy)); });
+        plot.addEventListener('pointermove', (e) => { if (!arrastra) return; const c = coord(e); if (c) fijar(g0.inv(c.vy)); });
+        const soltar = () => { if (!arrastra) return; arrastra = false; const sig = mia.findIndex((v, i) => v === null && i > dia); if (sig >= 0) dia = sig; pintar(); };
+        plot.addEventListener('pointerup', soltar); plot.addEventListener('pointercancel', soltar);
+        plot.tabIndex = 0; plot.setAttribute('aria-label', 'Plano de calibración: arrastra el punto del día seleccionado o usa las flechas ↑ ↓');
+        plot.addEventListener('keydown', (e) => { if (e.key === 'ArrowUp' || e.key === 'ArrowDown') { e.preventDefault(); fijar((mia[dia] ?? 3) + (e.key === 'ArrowUp' ? 0.1 : -0.1)); } else if (e.key === 'ArrowLeft' || e.key === 'ArrowRight') { e.preventDefault(); dia = Math.max(0, Math.min(dias.length - 1, dia + (e.key === 'ArrowRight' ? 1 : -1))); pintar(); } });
         num.addEventListener('change', () => { const t = num.value.replace(',', '.'); const v = Number(t); if (!Number.isNaN(v)) fijar(v); });
         const stp = h('div', { class: 'stepper' }, h('button', { class: 'btn sec', type: 'button', onclick: () => fijar((mia[dia] ?? 3) - 0.1) }, '− 0,1'), num, h('span', null, 'm'), h('button', { class: 'btn sec', type: 'button', onclick: () => fijar((mia[dia] ?? 3) + 0.1) }, '+ 0,1'));
         host.append(chips, h('div', { class: 'dos' }, tab, h('div', null, plot, stp))); pintar();

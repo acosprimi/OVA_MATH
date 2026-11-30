@@ -49,3 +49,34 @@ export function saltarActividad(e: Estado): string | null {
   for (let n = 1; n <= 6; n++) { const a = CAPITULOS[n]!.acts.find((x) => !e.hecha(x)); if (a) { if (a === 'ar_org') e.p.registros = e.p.registros.map(() => true); e.completar(a); return a; } }
   return null;
 }
+
+/** Actividades individuales accesibles desde el modo de pruebas (cada una prepara capítulos previos, puertas y objetivo). */
+export interface DefActividad { id: string; nombre: string; capitulo: number; objetivoId: string; previas?: string[]; todoCap6?: boolean }
+export const ACTIVIDADES_PRUEBA: DefActividad[] = [
+  { id: 'ar_org', nombre: 'Archivo · terminal 1 · Organizar registros', capitulo: 1, objetivoId: 'ar_term1' },
+  { id: 'ar_cmp', nombre: 'Archivo · terminal 2 · Comparar registros', capitulo: 1, objetivoId: 'ar_term2', previas: ['ar_org'] },
+  { id: 'ar_est', nombre: 'Archivo · terminal 3 · Estadísticos de la serie', capitulo: 1, objetivoId: 'ar_term3', previas: ['ar_org', 'ar_cmp'] },
+  { id: 'lab_mesa', nombre: 'Laboratorio · mesa de trazado (gráfica manipulable)', capitulo: 2, objetivoId: 'lb_mesa' },
+  { id: 'hid_1', nombre: 'Cámara hidráulica · reguladores y depósitos', capitulo: 3, objetivoId: 'hid_consola' },
+  { id: 'mt_clas', nombre: 'Mantenimiento · panel de clasificación', capitulo: 4, objetivoId: 'mt_panel' },
+  { id: 'rec_guiado', nombre: 'Circuito experimental · recorrido guiado (montaña rusa)', capitulo: 5, objetivoId: 'carrito' },
+  { id: 'rec_refl', nombre: 'Hangar · reflexión sobre el recorrido', capitulo: 5, objetivoId: 'hg_consola', previas: ['rec_guiado'] },
+  { id: 'nuc_val', nombre: 'Núcleo · validación', capitulo: 6, objetivoId: 'nc_val' },
+  { id: 'nuc_final', nombre: 'Núcleo · EVALUACIÓN FINAL', capitulo: 6, objetivoId: 'nc_final', previas: ['nuc_val'] },
+  { id: 'historial', nombre: 'Núcleo · historial restringido (revelación)', capitulo: 6, objetivoId: 'nc_historial', todoCap6: true },
+];
+
+/** Prepara el progreso de PRUEBAS para una actividad concreta. Devuelve su definición. */
+export function prepararActividad(e: Estado, id: string): DefActividad {
+  const def = ACTIVIDADES_PRUEBA.find((a) => a.id === id) ?? ACTIVIDADES_PRUEBA[0]!;
+  prepararPrueba(e, 'cap' + def.capitulo);
+  for (const a of def.previas ?? []) { if (a === 'ar_org') e.p.registros = e.p.registros.map(() => true); e.completar(a); }
+  if (def.todoCap6) { completarCapitulo(e, 6); e.setFlag('ch6'); }
+  return def;
+}
+
+/** Completa TEMPORALMENTE el capítulo en curso (solo progreso de pruebas). Devuelve su número o 0. */
+export function completarCapituloActual(e: Estado): number {
+  if (!e.enPruebas) throw new Error('El modo de pruebas no está activo.');
+  const n = e.capitulo; if (n < 1 || n > 6) return 0; completarCapitulo(e, n); return n;
+}
