@@ -34,8 +34,16 @@ export class ControlVehiculo {
       if (!this.chocaEn(x, z, this.yaw, e)) { this.x = x; this.z = z; this.v = 0; return; }
     }
   }
+  /**
+   * Avance con sub-pasos: ningún paso desplaza más de ~0,3 m, menos que el hueco mínimo entre un obstáculo y el radio del vehículo,
+   * así que no se atraviesa nada ni a máxima velocidad ni con fotogramas lentos.
+   */
   actualizar(dt: number, m: MandosVehiculo, e: EntornoVehiculo): void {
     dt = Math.min(dt, 0.05); if (dt <= 0) return;
+    const n = Math.max(1, Math.min(5, Math.ceil((Math.abs(this.v) * dt) / 0.3))), h = dt / n;
+    for (let i = 0; i < n; i++) this.paso(h, m, e);
+  }
+  private paso(dt: number, m: MandosVehiculo, e: EntornoVehiculo): void {
     if (this.chocaEn(this.x, this.z, this.yaw, e)) this.desencajar(e);
     this.fueraDeVia = e.distVia(this.x, this.z) > VEH.semiAncho;
     const vmax = this.fueraDeVia ? VEH.vMaxFuera : VEH.vMax;
@@ -60,7 +68,13 @@ export class ControlVehiculo {
     // --- movimiento con colisiones ---
     const nx = this.x + Math.sin(yaw) * v * dt, nz = this.z + Math.cos(yaw) * v * dt;
     if (!this.chocaEn(nx, nz, yaw, e)) { this.x = nx; this.z = nz; this.yaw = yaw; this.v = v; }
-    else { this.golpe = Math.min(1, Math.abs(v) / 9); this.v = Math.abs(v) < 1.2 ? 0 : -v * 0.3; }
+    else {
+      // roce: intenta avanzar la mitad o la cuarta parte (desliza junto al obstáculo); si no cabe, gira sin avanzar o rebota
+      let ok = false;
+      for (const f of [0.5, 0.25]) { const px = this.x + (nx - this.x) * f, pz = this.z + (nz - this.z) * f; if (!this.chocaEn(px, pz, yaw, e)) { this.x = px; this.z = pz; this.yaw = yaw; this.v = v * 0.55; ok = true; break; } }
+      if (Math.abs(v) > 2.5) this.golpe = Math.max(this.golpe, Math.min(1, Math.abs(v) / 9));
+      if (!ok) { if (!this.chocaEn(this.x, this.z, yaw, e)) this.yaw = yaw; this.golpe = Math.max(this.golpe, Math.min(1, Math.abs(v) / 9)); this.v = Math.abs(v) < 1.2 ? 0 : -v * 0.3; }
+    }
     // --- atasco ---
     if (Math.abs(m.acel) > 0.3 && Math.abs(this.v) < 0.35) this.tAtasco += dt; else this.tAtasco = Math.max(0, this.tAtasco - dt * 2);
     this.atascado = this.tAtasco > 3.5;

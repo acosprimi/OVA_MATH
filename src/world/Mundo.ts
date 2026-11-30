@@ -112,6 +112,7 @@ export class Mundo {
   private emisoresPorZona = new Map<string, number>();
   /** Cúpula, estrellas y luna del complejo (se ocultan mientras el prólogo dibuja su propio cielo de crepúsculo). */
   private cieloObjs: THREE.Object3D[] = [];
+  /** Entorno propio del complejo (cielo nocturno, estrellas, luna, colinas, árboles y franja lejana de terreno). Se oculta durante el prólogo, que trae el suyo. */
   setCielo(v: boolean): void { for (const o of this.cieloObjs) o.visible = v; }
   hemi!: THREE.HemisphereLight;
   amb!: THREE.AmbientLight;
@@ -200,14 +201,20 @@ export class Mundo {
     const luna = pantallaTex(128, 128, (g) => { const r = g.createRadialGradient(64, 64, 4, 64, 64, 62); r.addColorStop(0, 'rgba(235,245,240,1)'); r.addColorStop(0.35, 'rgba(210,230,230,.9)'); r.addColorStop(1, 'rgba(160,210,220,0)'); g.fillStyle = r; g.fillRect(0, 0, 128, 128); });
     const sp = new THREE.Sprite(new THREE.SpriteMaterial({ map: luna.tex, fog: false, transparent: true, depthWrite: false }));
     sp.position.set(-120, 150, 230); sp.scale.set(70, 70, 1); env.add(sp); this.cieloObjs.push(sp);
-    // terreno con huecos en las escaleras al sector técnico
-    const shape = new THREE.Shape(); shape.moveTo(-140, -150); shape.lineTo(140, -150); shape.lineTo(140, 70); shape.lineTo(-140, 70); shape.closePath();
+    // terreno con huecos en las escaleras al sector técnico (solo el recinto, z ≤ 58; más allá lo dibuja el paisaje del prólogo)
+    const rect = (zA: number, zB: number) => { const sh = new THREE.Shape(); sh.moveTo(-140, -zB); sh.lineTo(140, -zB); sh.lineTo(140, -zA); sh.lineTo(-140, -zA); sh.closePath(); return sh; };
+    const shape = rect(58, -70);
     const hueco = (x0: number, z0: number, x1: number, z1: number) => { const h = new THREE.Path(); h.moveTo(x0, -z0); h.lineTo(x1, -z0); h.lineTo(x1, -z1); h.lineTo(x0, -z1); h.closePath(); shape.holes.push(h); };
     hueco(-14.5, -11, -10.5, -3); hueco(28, -4, 36, -1);
-    const tg = new THREE.ShapeGeometry(shape); tg.rotateX(-Math.PI / 2);
-    const uv = tg.getAttribute('uv') as THREE.BufferAttribute; for (let i = 0; i < uv.count; i++) uv.setXY(i, uv.getX(i) * 0.12, uv.getY(i) * 0.12);
-    const terreno = new THREE.Mesh(tg, new THREE.MeshLambertMaterial({ color: 0x66787a, map: textura('asfalto') }));
-    terreno.position.y = -0.02; env.add(terreno);
+    const suelo = (sh: THREE.Shape, mat: THREE.Material) => {
+      const tg = new THREE.ShapeGeometry(sh); tg.rotateX(-Math.PI / 2);
+      const uv = tg.getAttribute('uv') as THREE.BufferAttribute; for (let i = 0; i < uv.count; i++) uv.setXY(i, uv.getX(i) * 0.12, uv.getY(i) * 0.12);
+      const m = new THREE.Mesh(tg, mat); m.position.y = -0.02; env.add(m); return m;
+    };
+    const matSuelo = new THREE.MeshLambertMaterial({ color: 0x66787a, map: textura('asfalto') });
+    suelo(shape, matSuelo);
+    // franja lejana (z 58–150): solo existe fuera del prólogo; durante el viaje la sustituye el terreno del paisaje (evita superficies superpuestas)
+    this.cieloObjs.push(suelo(rect(150, 58), matSuelo));
     for (const [x0, x1] of [[-140, -46], [46, 140]] as const) {
       const hierba = new THREE.Mesh(new THREE.PlaneGeometry(x1 - x0, 90), new THREE.MeshLambertMaterial({ color: 0x24402f }));
       hierba.rotation.x = -Math.PI / 2; hierba.position.set((x0 + x1) / 2, -0.005, 28); env.add(hierba);
@@ -215,7 +222,8 @@ export class Mundo {
     // río Sinú (estilizado, fuera del complejo)
     const rio = new THREE.Mesh(new THREE.PlaneGeometry(260, 420), new THREE.MeshBasicMaterial({ color: 0x14464f, fog: true }));
     rio.rotation.x = -Math.PI / 2; rio.position.set(-270, -1.2, -20); env.add(rio);
-    // colinas lejanas
+    // colinas lejanas del complejo (anillo de 230 m). Una de ellas cae sobre la carretera del prólogo: se ocultan durante el viaje
+    // (el prólogo trae sus propias colinas, colocadas fuera del corredor vial).
     const colinas = new THREE.Group();
     const hm = new THREE.MeshBasicMaterial({ color: 0x0c2128, fog: true });
     for (let i = 0; i < 14; i++) {
@@ -223,7 +231,7 @@ export class Mundo {
       const m = new THREE.Mesh(new THREE.ConeGeometry(40 + (i % 4) * 14, 40 + (i % 5) * 12, 6), hm);
       m.position.set(Math.cos(a) * r, 14, Math.sin(a) * r); colinas.add(m);
     }
-    env.add(colinas);
+    env.add(colinas); this.cieloObjs.push(colinas);
     // árboles instanciados (vegetación limitada)
     const N = 34, troncos = new THREE.InstancedMesh(new THREE.CylinderGeometry(0.2, 0.28, 2.4, 6), this.mk('tronco'), N);
     const copas = new THREE.InstancedMesh(new THREE.ConeGeometry(1.6, 4.6, 7), this.mk('hojas'), N);
@@ -233,7 +241,7 @@ export class Mundo {
       M4.compose(new THREE.Vector3(x, 1.2 * s, z), new THREE.Quaternion(), new THREE.Vector3(s, s, s)); troncos.setMatrixAt(i, M4);
       M4.compose(new THREE.Vector3(x, 4.2 * s, z), new THREE.Quaternion(), new THREE.Vector3(s, s, s)); copas.setMatrixAt(i, M4);
     }
-    env.add(troncos, copas);
+    env.add(troncos, copas); this.cieloObjs.push(troncos, copas); // el prólogo siembra su propia vegetación
     // cartel de acceso
     const cartel = pantallaTex(512, 128, (g, w, h) => {
       g.fillStyle = '#0e2a30'; g.fillRect(0, 0, w, h); g.strokeStyle = '#2ab7bd'; g.lineWidth = 4; g.strokeRect(6, 6, w - 12, h - 12);

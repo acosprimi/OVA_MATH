@@ -28,6 +28,7 @@ import { PERFILES, resolverGrafico, grafico } from './engine/Perfiles';
 import { Bus } from './core/Bus';
 import { Maquinaria } from './world/Maquinaria';
 import { Prologo, GuiaVia } from './world/Prologo';
+import { RUTA_PLAZA, estacionado as enPlazaOk, enPlaza } from './vehiculo/Via';
 import { Todoterreno } from './vehiculo/Todoterreno';
 import { ControlVehiculo, type EntornoVehiculo, type MandosVehiculo } from './vehiculo/ControlVehiculo';
 import type { Entrada } from './interface/Entrada';
@@ -41,7 +42,7 @@ import { AYUDA_NODO, ESCENAS, PUERTAS, PUERTA_DE, objetivoActual, type Plano3 } 
 type Modo = 'carga' | 'menu' | 'cine' | 'explorar' | 'panel' | 'recorrido' | 'conducir';
 const v3 = (a: [number, number, number]) => new THREE.Vector3(a[0], a[1], a[2]);
 const ss = (t: number) => t * t * (3 - 2 * t);
-const nuevoPr = () => ({ activo: false, fase: 'pie' as 'pie' | 'conduccion' | 'aparcado', enCoche: false, cam: 'tercera' as 'primera' | 'tercera', trans: null as null | { t: number; tipo: 'subir' | 'bajar'; hecho: boolean }, llegado: false, estacionado: false, auto: false, avisos: new Set<string>(), obj: ['', ''] as [string, string], camOff: 0, tEst: 0, tGuia: 0, tU: 0, entradaCine: false, ruta: [] as Array<{ x: number; z: number }>, prompt: '', aviAtasco: false, kmh: -1 });
+const nuevoPr = () => ({ activo: false, fase: 'pie' as 'pie' | 'conduccion' | 'aparcado', enCoche: false, cam: 'tercera' as 'primera' | 'tercera', trans: null as null | { t: number; tipo: 'subir' | 'bajar'; hecho: boolean }, llegado: false, estacionado: false, auto: false, avisos: new Set<string>(), obj: ['', ''] as [string, string], camOff: 0, tEst: 0, tGuia: 0, tU: 0, entradaCine: false, ruta: [] as Array<{ x: number; z: number }>, prompt: '', aviAtasco: false, kmh: -1, tPlaza: 0 });
 
 /** Narración breve al descubrir documentos importantes (sin adelantar el giro final). */
 const NARRA_DOC: Record<string, string> = {
@@ -197,7 +198,8 @@ export class Juego {
     const tope = pf.px * g.res * g.res, area = window.innerWidth * window.innerHeight, maxDpr = pf.dprMax * Math.max(1, g.res);
     this.renderer.setPixelRatio(Math.max(0.4, Math.min(dpr * g.res, maxDpr, Math.sqrt(tope / Math.max(1, area)))));
     // El plano lejano de la cámara NO es la visibilidad: esa la gestiona Mundo (radio de habitaciones cargadas)
-    this.camera.far = pf.far; this.camera.updateProjectionMatrix();
+    // Durante el prólogo la carretera y el paisaje deben verse completos en cualquier perfil: el plano lejano no baja de 520 m.
+    this.camera.near = this.prol ? 0.3 : 0.1; this.camera.far = this.prol ? Math.max(pf.far, 520) : pf.far; this.camera.updateProjectionMatrix();
     this.renderer.shadowMap.type = g.sombras === 'alta' ? THREE.PCFSoftShadowMap : THREE.PCFShadowMap;
     this.resize(); this.mundo.setCalidad(aj.calidad); this.mundo.aplicarGrafico(g, aj.calidad, pf.densidad); this.ui.aplicarAjustesVisuales(aj); this.audio.ajustes(aj.musica, aj.efectos, aj.volumen); this.guia.fijarActiva(aj.guiaNavegacion);
     const au = aj.audio; for (const c of ['musica', 'ambiente', 'efectos', 'maquinaria'] as const) this.audio.canal(c, au[c].vol, au[c].mute);
@@ -323,7 +325,7 @@ export class Juego {
       const shots = ESCENAS[nombre]; if (!shots) { resolve(); return; }
       this.voces.cancelar(); this.modo = 'cine'; this.input.activo = false; this.ui.mostrarHud(false); this.ui.mostrarTactil(false); this.ui.mostrarRide(false); this.ui.setPrompt(null); this.enfoque = null;
       this.ui.els.menu!.hidden = true; this.ui.els.cine!.hidden = false; this.ui.els.cineTitulo!.textContent = '';
-      const vista = ({ intro: 'exterior', prologo: 'exterior', llegada_ces: 'exterior', entrada: 'exterior', nodo: 'atrio', circuito: 'hangar', hangar: 'hangar', revelacion: 'nucleo', epilogo: 'nucleo' } as Record<string, string>)[nombre] ?? null;
+      const vista = ({ intro: 'exterior', prologo: 'exterior', llegada_ces: 'exterior', entrada: 'exterior', nodo: 'atrio', circuito: 'hangar', hangar: 'hangar', revelacion: 'nucleo', epilogo: 'nucleo', cap1: 'archivo', cap2: 'laboratorio', cap3: 'camara', cap4: 'mantenimiento', cap5: 'hangar' } as Record<string, string>)[nombre] ?? null;
       if (vista) this.mundo.mostrar(vista, nombre === 'circuito' ? ['atrio'] : []); this.mundo.ocultarBalizas(true);
       this.prota.grupo.visible = !['hangar', 'circuito', 'prologo', 'llegada_ces'].includes(nombre); this.ui.mostrarOmitirPrologo(this.pr.activo && (nombre === 'prologo' || nombre === 'llegada_ces'));
       this.cine = { shots, i: -1, t: 0, t0: performance.now(), dur: 1, hablando: false, tok: ++this.cineTok, nombre, resolve, vozPend: null, tVoz: 0, camInicio: null }; this.luzTween = null; this.fovCine = -1; this.siguienteShot();
@@ -372,6 +374,7 @@ export class Juego {
       case 'luces_progresivas': this.energiaTween = { dur, t: 0 }; this.mundo.actualizarTablero(this.estado.p.registros, true); this.mundo.historialTexto(['MODO SEGURO ACTIVO', 'SERIE ORIGINAL RESTAURADA'], '#37c28a'); this.prota.reproducir('interact'); break;
       case 'prota_carretera': { const q = this.prol?.inicioProta, c = this.prol?.coche; if (q && c) { this.ponerProta(q.x, 0, q.z, Math.atan2(c.x - q.x, c.z - q.z)); this.prota.reproducir('idle'); this.prota.grupo.visible = true; } break; }
       case 'llegada_auto': this.pr.auto = true; break;
+      case 'comparar_representaciones': this.mundo.historialTexto(['ANTIGUA · NO VÁLIDA', 'ESCALA VARIABLE · JUEVES DESPLAZADO', 'VALIDADA · 7 REGISTROS', 'UNA SOLA ESCALA'], '#37c28a'); this.mundo.actualizarTablero(this.estado.p.registros, true); this.audio.ok(); break;
       case 'sesion08': this.mundo.pantallaSecundaria(true); this.audio.notificar(); this.prota.reproducir('idle'); break;
     }
   }
@@ -867,8 +870,8 @@ export class Juego {
     v.grupo.position.set(c.x, 0, c.z); v.grupo.rotation.y = c.yaw; this.scene.add(v.grupo); v.grupo.updateMatrixWorld(true); this.ctl.colocar(c.x, c.z, c.yaw);
     this.guiaVia = new GuiaVia(this.scene); this.guiaVia.fijarActiva(aj.guiaNavegacion);
     this.col.terreno = { z0: 56 }; this.mundo.setCielo(false);
-    this.pr = nuevoPr(); this.pr.activo = true; this.pr.ruta = [...p.via.m.map((q) => ({ x: q.x, z: q.z })), { x: 5, z: 44 }, { x: p.parking.x, z: p.parking.z }];
-    this.camera.far = Math.max(this.camera.far, 300); this.camera.updateProjectionMatrix();
+    this.pr = nuevoPr(); this.pr.activo = true; this.pr.ruta = [...p.via.m.filter((q) => q.z >= 60).map((q) => ({ x: q.x, z: q.z })), ...RUTA_PLAZA];
+    this.camera.near = 0.3; this.camera.far = Math.max(this.camera.far, 520); this.camera.updateProjectionMatrix();
     this.ui.cargaProgreso(1, 'Listo'); this.ui.ocultarCarga();
   }
   /** Libera de verdad el paisaje, el vehículo y la guía (geometrías, materiales, texturas) y restaura el cielo del complejo. */
@@ -883,6 +886,8 @@ export class Juego {
     this.ui.mostrarOmitirPrologo(false); this.liberarPrologo();
     await this.prologoCargar(); const p = this.prol!;
     this.prota.grupo.visible = false; this.guia.fijarDestino(null); this.mundo.mostrar('exterior'); p.setAtmosfera(reanudar ? 0.05 : 0);
+    // El portón principal permanece cerrado (visual y físicamente) hasta la cinemática de entrada, incluso al repetir el prólogo.
+    this.col.abiertas.delete('porton'); this.puertaAbierta.delete('porton'); this.mundo.setPuerta('porton', false, false);
     if (!reanudar) {
       this.prologoSalto = false; await this.escena('prologo');
       if (this.prologoSalto) { await this.finPrologoOmitido(); return; }
@@ -902,7 +907,8 @@ export class Juego {
     const t = this.tactil, pr = this.pr;
     if (!pr.enCoche && !pr.llegado) return t ? 'Hay un todoterreno estacionado a pocos metros. Muévete con el joystick, acércate al vehículo y toca el botón de interactuar para subir. Sigue la línea dorada.' : 'Hay un todoterreno estacionado a pocos metros. Muévete con W, A, S y D, acércate al vehículo y pulsa E para subir. Sigue la línea dorada.';
     if (pr.enCoche && !pr.llegado) return t ? 'Acelera con el botón de la derecha, frena con el cuadrado y gira con las flechas. Sigue la línea dorada por la carretera.' : 'Acelera con W, frena con S, gira con A y D. Sigue la línea dorada por la carretera hasta el CES-07.';
-    if (pr.enCoche) return 'Estaciona en la zona marcada junto a la entrada y baja del vehículo' + (t ? ' con el botón Bajar.' : ' con la tecla E.');
+    if (pr.enCoche && pr.estacionado) return 'Bien estacionado. Baja del vehículo' + (t ? ' con el botón Bajar' : ' con la tecla E') + ' y camina hasta el portón del CES-07 siguiendo la línea dorada.';
+    if (pr.enCoche) return 'Estaciona en la zona P marcada a la derecha, junto a la entrada: basta con detenerte dentro de las líneas. Después baja del vehículo' + (t ? ' con el botón Bajar.' : ' con la tecla E.');
     return 'Camina hasta el portón principal siguiendo la línea dorada. Tu credencial abrirá el acceso.';
   }
   private ayudaPrologo(): void { this.decir(this.ayudaTexto()); }
@@ -1008,10 +1014,23 @@ export class Juego {
         for (const [id, f, tx] of [['c1', 0.27, 'Curva cerrada adelante. Reduce la velocidad y mantén el vehículo en la carretera.'], ['c2', 0.5, 'Vas bien. Las curvas se suceden hasta salir del bosque; la línea dorada marca el camino.'], ['c3', 0.74, 'Pronto verás el CES-07 al fondo. Mantén la velocidad moderada.']] as const) {
           const sa = p.via.largo * f; if (!pr.avisos.has(id) && q.s > sa - 24 && q.s < sa + 10 && !this.voces.ocupadoNarrador) { pr.avisos.add(id); this.decir(tx); }
         }
-        // estacionamiento
+        // estacionamiento: plaza rectangular tolerante (se puede entrar de frente o de espaldas, no exige precisión)
         if (pr.llegado) {
-          const dp = Math.hypot(c.x - p.parking.x, c.z - p.parking.z);
-          if (dp < p.parking.r && Math.abs(c.v) < 1.2) { pr.tEst += dt; if (pr.tEst > 0.8 && !pr.estacionado) { pr.estacionado = true; this.audio.ok(); this.ui.toast('Vehículo estacionado.', 2200); this.decir('Bien estacionado. Baja del vehículo' + (this.tactil ? ' con el botón Bajar' : ' con la tecla E') + ' y camina hasta el portón.'); } } else pr.tEst = 0;
+          const dentro = enPlaza(c.x, c.z), ok = enPlazaOk(c.x, c.z, c.yaw, c.v);
+          p.fijarPlaza(pr.estacionado ? 2 : dentro ? 1 : 0);
+          if (ok) {
+            pr.tEst += dt;
+            if (pr.tEst > 0.6 && !pr.estacionado) {
+              pr.estacionado = true; this.audio.ok(); this.ui.toast('Vehículo estacionado.', 2400); p.fijarPlaza(2);
+              pr.obj = ['Baja del vehículo y camina hasta el portón principal.', 'Explanada de acceso · CES-07']; this.ui.setObjetivo(pr.obj[0], pr.obj[1]);
+              this.guiaVia?.fijar(GuiaVia.recta({ x: c.x, z: c.z }, { x: 0, z: 30 }), 1.4, 26); this.decir(this.ayudaTexto());
+            }
+          } else {
+            pr.tEst = 0;
+            if (pr.estacionado && !dentro) { pr.estacionado = false; p.fijarPlaza(0); pr.obj = ['Estaciona en la zona marcada y baja del vehículo.', 'Explanada de acceso · CES-07']; this.ui.setObjetivo(pr.obj[0], pr.obj[1]); this.guiaVia?.fijar(pr.ruta, 4.2, 48); }
+            // ayuda si lleva un rato en la explanada sin lograrlo
+            if (!pr.estacionado && c.z < 58 && !dentro) { pr.tPlaza = (pr.tPlaza ?? 0) + dt; if (pr.tPlaza > 14 && !pr.avisos.has('plaza')) { pr.avisos.add('plaza'); this.decir('La plaza P está a la derecha de la entrada. Entra despacio y detente dentro de las líneas; sirve de frente o de espaldas.'); } }
+          }
         }
       }
       const kmh = Math.round(c.kmh); if (kmh !== pr.kmh) { pr.kmh = kmh; this.ui.els.dVel!.textContent = String(kmh); }

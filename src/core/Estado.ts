@@ -42,12 +42,12 @@ export const ajustesBase = (): Ajustes => clon(AJUSTES_BASE);
 /** Misión principal de cada capítulo (una por habitación) + comprobación breve solo cuando aporta.
  *  Los ejercicios adicionales son prácticas opcionales (terminales de cada sala y Centro de conocimiento) y NO bloquean. */
 export const CAPITULOS: Record<number, { titulo: string; acts: string[] }> = {
-  1: { titulo: 'Los archivos perdidos', acts: ['ar_org'] },
-  2: { titulo: 'El laboratorio de calibración', acts: ['lab_mesa'] },
-  3: { titulo: 'La cámara hidráulica', acts: ['hid_1'] },
-  4: { titulo: 'El sistema de mantenimiento', acts: ['mt_mod'] },
-  5: { titulo: 'El circuito experimental', acts: ['rec_guiado'] },
-  6: { titulo: 'El núcleo de control', acts: ['nuc_val', 'nuc_final'] },
+  1: { titulo: 'Los registros protegidos', acts: ['ar_org'] },
+  2: { titulo: 'Una representación incorrecta', acts: ['lab_mesa'] },
+  3: { titulo: 'El comportamiento de los datos', acts: ['hid_1'] },
+  4: { titulo: 'Restauración del sistema', acts: ['mt_mod'] },
+  5: { titulo: 'Dentro de los datos', acts: ['rec_guiado'] },
+  6: { titulo: 'La verdad del CES-07', acts: ['nuc_val', 'nuc_final'] },
 };
 
 export const nuevoProgreso = (): Progreso => ({

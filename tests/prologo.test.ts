@@ -18,7 +18,7 @@ test('paisaje del prólogo: se construye por etapas, respeta los perfiles y se l
     const p = new Prologo(scene, { densidad: dens, efectos: ef }); const pasos: string[] = [];
     await p.construir((f, t) => pasos.push(`${f}:${t}`));
     assert.ok(pasos.length >= 5 && pasos.at(-1)!.startsWith('1:'), 'carga progresiva con etapas');
-    const c = cuenta(p.grupo); res[nombre] = { ...c, c: p.circulos.length }; assert.ok(c.m < 60, `pocos dibujos (${c.m} mallas)`);
+    const c = cuenta(p.grupo); res[nombre] = { ...c, c: p.circulos.length }; assert.ok(c.m < 80, `pocos dibujos (${c.m} mallas)`);
     assert.ok(scene.fog instanceof THREE.FogExp2 && scene.getObjectByName('prologo'), 'niebla y grupo activos');
     p.setAtmosfera(0); const f0 = (scene.fog as THREE.FogExp2).density; p.setAtmosfera(1); assert.ok((scene.fog as THREE.FogExp2).density > f0, 'anochece hacia el complejo');
     p.actualizar(0.016, 1, new THREE.Vector3(0, 2, 600));

@@ -10,6 +10,30 @@ export const PUNTOS_VIA: Array<[number, number]> = [
   [14, 170], [-14, 140], [-22, 108], [-10, 82], [0, 66], [0, 56], [0, 46],
 ];
 
+/**
+ * FUENTE ÚNICA DE VERDAD del escenario exterior (carretera, corredor, entrada vehicular y estacionamiento).
+ * Prologo (dibujo y colisiones), Juego (objetivos y estacionamiento) y las pruebas leen solo estas constantes.
+ */
+export const CALZADA = 8.4;       // anchura del asfalto (m)
+export const BERMA = 15;          // anchura de asfalto + berma practicable (m)
+export const HOLGURA = 1.4;       // margen libre más allá de la berma antes de cualquier obstáculo decorativo (m)
+export const LIM_VEH = 25;        // distancia lateral máxima (m) a la que llega el vehículo: línea de la cerca de potrero
+/** Entrada vehicular en la reja perimetral del CES-07 (siempre abierta: el portón principal es otro elemento, en z = 24). */
+export const ACCESO = { z: 56, semi: 6 } as const;
+/** Explanada pavimentada tras la entrada vehicular y límites de conducción dentro del recinto. */
+export const EXPLANADA = { x0: -14, x1: 24, z0: 33, z1: 57 } as const;
+export const DOMINIO_VEH = { xMax: 41.6, zMin: 29.5, zFuera: 60 } as const;
+/** Plaza de estacionamiento: dibujo y tolerancias coinciden (la plaza es más amplia que el vehículo). El vehículo puede entrar de frente o de espaldas. */
+export const PLAZA = { x: 5.4, z: 43, ancho: 4.8, largo: 8.8, tolX: 1.5, tolZ: 2.6, tolYaw: 0.6, vMax: 1.5 } as const;
+/** Trayectoria de aproximación desde la entrada vehicular hasta el centro de la plaza (curva suave; la línea guía y las pruebas la usan). */
+export const RUTA_PLAZA: Array<{ x: number; z: number }> = [{ x: 0.4, z: 58 }, { x: 1.4, z: 53 }, { x: 3.4, z: 48.5 }, { x: PLAZA.x, z: 44.5 }, { x: PLAZA.x, z: PLAZA.z }];
+export function estacionado(x: number, z: number, yaw: number, v: number): boolean {
+  const dy = Math.abs(Math.atan2(Math.sin(yaw), Math.cos(yaw))); // 0 = mira a +Z, π = mira a −Z; ambos sentidos valen
+  const alin = Math.min(Math.abs(dy - Math.PI), dy);
+  return Math.abs(x - PLAZA.x) <= PLAZA.tolX && Math.abs(z - PLAZA.z) <= PLAZA.tolZ && alin <= PLAZA.tolYaw && Math.abs(v) <= PLAZA.vMax;
+}
+export function enPlaza(x: number, z: number): boolean { return Math.abs(x - PLAZA.x) <= PLAZA.ancho / 2 + 0.8 && Math.abs(z - PLAZA.z) <= PLAZA.largo / 2 + 0.8; }
+
 export class Via {
   readonly m: MuestraVia[] = [];
   readonly largo: number;
@@ -50,6 +74,15 @@ export class Via {
     return { ...q, i: bi, lat, d: Math.sqrt(bd) };
   }
   distancia(x: number, z: number): number { return Math.abs(this.masCercano(x, z).lat); }
+  /** Distancia euclídea exacta (a los segmentos de la polilínea) del punto al eje. */
+  dist(x: number, z: number): number {
+    const c = this.masCercano(x, z); let best = c.d;
+    for (let k = Math.max(0, c.i - 1); k <= Math.min(this.m.length - 2, c.i); k++) {
+      const a = this.m[k]!, b = this.m[k + 1]!, vx = b.x - a.x, vz = b.z - a.z, l2 = vx * vx + vz * vz || 1, t = Math.max(0, Math.min(1, ((x - a.x) * vx + (z - a.z) * vz) / l2));
+      best = Math.min(best, Math.hypot(x - (a.x + vx * t), z - (a.z + vz * t)));
+    }
+    return best;
+  }
   /** Posición a un lado del eje (positivo = izquierda) a la distancia s. */
   lado(s: number, lat: number): { x: number; z: number; yaw: number } { const q = this.en(s); return { x: q.x + q.tz * lat, z: q.z - q.tx * lat, yaw: Math.atan2(q.tx, q.tz) }; }
 }

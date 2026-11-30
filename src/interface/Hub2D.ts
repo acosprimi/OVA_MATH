@@ -51,7 +51,7 @@ export class Hub2D {
     for (const k of nuevos) { this.entregarDocs(k); this.ui.toast(`Capítulo ${k.slice(2)} completado: «${this.titCap(Number(k.slice(2)))}».`, 4500); }
     e.guardar(true); this.pintar(); return ok;
   }
-  private titCap = (n: number) => ['', 'Los archivos perdidos', 'El laboratorio de calibración', 'La cámara hidráulica', 'El sistema de mantenimiento', 'El circuito experimental', 'El núcleo de control'][n] ?? '';
+  private titCap = (n: number) => ['', 'Los registros protegidos', 'Una representación incorrecta', 'El comportamiento de los datos', 'Restauración del sistema', 'Dentro de los datos', 'La verdad del CES-07'][n] ?? '';
 
   /** Recorrido 2D: misma serie, misma curva y misma relación altura–nivel que el riel 3D. */
   private recorrido2D(): Paso[] {
@@ -137,24 +137,24 @@ export class Hub2D {
         const ev = A.evaluacion(ctx, 'diag'); const ok = await abrirAsistente(ctx, 'diag', 'Diagnóstico inicial', ev.pasos, { sinPistas: true, ocultarResultado: true });
         if (ok) { e.setFlag('diag'); await A.resumenEvaluacion(ctx, 'diag'); this.entregarDocs('diag'); } this.pintar();
       } }] },
-      { grupo: 'Capítulo 1 · Los archivos perdidos', items: [
+      { grupo: 'Capítulo 1 · Los registros protegidos', items: [
         { id: 'ar_org', titulo: 'Misión: recuperar y organizar los registros', desc: 'Toca las tarjetas y colócalas en el día que les corresponde.', hecho: e.hecha('ar_org'), libre: e.flag('diag'), motivo: 'Completa el diagnóstico.', run: async () => { await pasos('ar_org')('Recuperación de registros', A.arOrganizar(ctx, this.hooks)); } },
         { id: 'ar_cmp', titulo: 'Práctica opcional: tabla frente a representación', desc: 'Encuentra el punto que no coincide con la tabla.', hecho: e.hecha('ar_cmp'), libre: e.flag('diag'), motivo: 'Completa el diagnóstico.', opcional: true, run: async () => { await pasos('ar_cmp')('Tabla frente a representación', A.arComparar(ctx)); } },
         { id: 'ar_est', titulo: 'Práctica opcional: integridad de los datos', desc: 'Distingue datos registrados de estimaciones.', hecho: e.hecha('ar_est'), libre: e.flag('diag'), motivo: 'Completa el diagnóstico.', opcional: true, run: async () => { await pasos('ar_est')('Integridad de los datos', A.arEstimacion(ctx)); } }] },
-      { grupo: 'Capítulo 2 · El laboratorio', items: [
+      { grupo: 'Capítulo 2 · Una representación incorrecta', items: [
         { id: 'lab_mesa', titulo: 'Misión: construir la gráfica', desc: 'Ubica los siete puntos manipulables y une la línea.', hecho: e.hecha('lab_mesa'), libre: e.flag('ch1'), motivo: 'Completa el capítulo 1.', run: async () => { await pasos('lab_mesa')('Misión: construir la gráfica de la serie', A.labMesa(ctx)); } },
         { id: 'lab_extra', titulo: 'Práctica opcional: escala e inconsistencia', desc: 'Elige la escala y explica por qué la gráfica antigua engañaba.', hecho: e.hecha('lab_extra'), libre: e.flag('ch1'), motivo: 'Completa el capítulo 1.', opcional: true, run: async () => { await pasos('lab_extra')('Laboratorio · Escala e inconsistencia', A.labPractica(ctx)); } }] },
-      { grupo: 'Capítulo 3 · La cámara hidráulica', items: [
+      { grupo: 'Capítulo 3 · El comportamiento de los datos', items: [
         { id: 'hid_1', titulo: 'Misión: producir las tres tendencias', desc: 'Controla las válvulas: serie creciente, tramo horizontal y ciclo completo.', hecho: e.hecha('hid_1'), libre: e.flag('ch2'), motivo: 'Completa el capítulo 2.', run: async () => { await pasos('hid_1')('Misión: producir tendencias con las válvulas', A.hidMision(ctx, this.hooks)); } },
         exp(1), exp(2), exp(3)] },
-      { grupo: 'Capítulo 4 · Mantenimiento', items: [
+      { grupo: 'Capítulo 4 · Restauración del sistema', items: [
         { id: 'mt_mod', titulo: 'Misión: reparar el mecanismo', desc: 'Coloca los módulos de variación en orden y calibra el medidor.', hecho: e.hecha('mt_mod'), libre: e.flag('ch3'), motivo: 'Completa el capítulo 3.', run: async () => { await pasos('mt_mod')('Misión: reparar el mecanismo del circuito', A.mtMision(ctx)); } },
         { id: 'mt_clas', titulo: 'Práctica opcional: clasificar las variaciones', desc: 'Aumento, disminución o sin cambio.', hecho: e.hecha('mt_clas'), libre: e.flag('ch3'), motivo: 'Completa el capítulo 3.', opcional: true, run: async () => { await pasos('mt_clas')('Clasificar las variaciones', A.mtClasificar(ctx)); } },
         { id: 'mt_may', titulo: 'Práctica opcional: el mayor aumento', desc: 'Compara variaciones entre intervalos con su justificación.', hecho: e.hecha('mt_may'), libre: e.flag('ch3'), motivo: 'Completa el capítulo 3.', opcional: true, run: async () => { await pasos('mt_may')('Mayor aumento', A.mtMayor(ctx)); } }] },
-      { grupo: 'Capítulo 5 · El circuito experimental', items: [
+      { grupo: 'Capítulo 5 · Dentro de los datos', items: [
         { id: 'rec_guiado', titulo: 'Misión: recorrido sobre la gráfica (2D)', desc: 'Equivale al recorrido guiado del carrito: la misma serie, la misma curva.', hecho: e.hecha('rec_guiado'), libre: e.flag('ch4'), motivo: 'Completa el capítulo 4.', run: async () => { await pasos('rec_guiado')('Recorrido del circuito (2D)', this.recorrido2D()); } },
         { id: 'rec_refl', titulo: 'Práctica opcional: interpretación', desc: 'Interpretación y límites de la interpolación.', hecho: e.hecha('rec_refl'), libre: e.flag('ch5'), motivo: 'Completa el capítulo 5.', opcional: true, run: async () => { await pasos('rec_refl')('Recorrido · Interpretación', A.recReflexion(ctx)); } }] },
-      { grupo: 'Capítulo 6 · El núcleo de control', items: [
+      { grupo: 'Capítulo 6 · La verdad del CES-07', items: [
         { id: 'nuc_val', titulo: 'Misión: comparar evidencias', desc: 'Detecta las inconsistencias, valida la serie y emite tu veredicto.', hecho: e.hecha('nuc_val'), libre: e.flag('ch5'), motivo: 'Completa el capítulo 5.', run: async () => { await pasos('nuc_val')('Misión: comparar evidencias y resolver el misterio', A.nucValidacion(ctx)); } },
         { id: 'nuc_practica', titulo: 'Práctica opcional: cálculos y conclusión', desc: 'Extremos, tasa media y conclusión escrita para tu docente.', hecho: e.hecha('nuc_practica'), libre: e.flag('ch5'), motivo: 'Completa el capítulo 5.', opcional: true, run: async () => { await pasos('nuc_practica')('Núcleo · Cálculos y conclusión', A.nucPractica(ctx)); } },
         { id: 'nuc_final', titulo: 'Verificación final', desc: 'Otra serie simulada: aplica lo aprendido.', hecho: e.hecha('nuc_final'), libre: e.hecha('nuc_val'), motivo: 'Completa la validación.', run: async () => {
@@ -163,7 +163,7 @@ export class Hub2D {
         } },
         { id: 'historial', titulo: 'Historial restringido', desc: 'Desenlace de la historia.', hecho: e.flag('epilogo'), libre: e.flag('ch6'), motivo: 'Completa el capítulo 6.', run: async () => {
           e.setFlag('historial'); this.entregarDocs('ch6');
-          await A.modal(ctx, 'Fin · Sesión 08 sin clasificar', '<p>Reconstruiste la serie, verificaste el circuito y descubriste quién ordenó el cierre del CES-07: <b>el responsable de validación, con tu credencial ID-0417</b>.</p><p><b>Los datos no cuentan necesariamente la historia que queremos ver: hay que aprender a interpretarlos.</b></p><p class="nota">Puedes abrir el informe para revisar tu desempeño y exportarlo para tu docente.</p>', 'Cerrar');
+          await A.modal(ctx, 'Fin · Sesión 08 sin clasificar', '<p>Reconstruiste la serie, verificaste el circuito y descubriste que <b>tú mismo, con la credencial ID-0417, ordenaste aislar los registros</b> para impedir que una representación incorrecta se presentara como válida. NODO-7 te convocó porque el protocolo de recuperación SINÚ-07 exige un auditor de validación. Ahora la representación coincide con los siete registros y el circuito vuelve a ser una herramienta educativa (datos simulados).</p><p><b>Los datos no cuentan necesariamente la historia que queremos ver: hay que aprender a interpretarlos.</b></p><p class="nota">Puedes abrir el informe para revisar tu desempeño y exportarlo para tu docente.</p>', 'Cerrar');
           e.setFlag('epilogo'); this.pintar();
         } }] },
       { grupo: 'Laboratorio de profundización (opcional)', items: [{ id: 'lab_escala', titulo: '¿La escala cambia la historia?', desc: 'Predice, manipula el eje y argumenta con los mismos datos.', hecho: e.hecha('lab_escala'), libre: true, motivo: '', opcional: true, run: async () => { await pasos('lab_escala')('Laboratorio · La escala del eje', this.labEscala()); } }] },
@@ -173,13 +173,13 @@ export class Hub2D {
   /* ---------------- Modo 2D rediseñado: plano ilustrado del complejo + instrumentos + actividades del capítulo ---------------- */
   private zona2d = ''; private tfHub = 0;
   private static ZONAS: Array<{ id: string; nombre: string; codigo: string; x: number; y: number; w: number; h: number; gr: string[]; sub?: boolean; narr: string }> = [
-    { id: 'atrio', nombre: 'Atrio central', codigo: 'A-00', x: 200, y: 116, w: 140, h: 118, gr: ['Prólogo', 'Laboratorio de profundización'], narr: 'El atrio conecta todas las áreas del CES-07. Sobre el vacío central cuelga el circuito experimental. Aquí comienza la investigación con un diagnóstico.' },
-    { id: 'archivo', nombre: 'Archivo subterráneo', codigo: 'AR-01', x: 24, y: 70, w: 150, h: 78, gr: ['Capítulo 1'], sub: true, narr: 'Archivadores y terminales guardan los siete registros. Las luces de la pared se encienden con cada registro recuperado.' },
-    { id: 'laboratorio', nombre: 'Laboratorio de calibración', codigo: 'LB-02', x: 196, y: 14, w: 148, h: 72, gr: ['Capítulo 2'], narr: 'La mesa de trazado reconstruye la gráfica. Un brazo robótico marca en el tablero los puntos que ubicas.' },
+    { id: 'atrio', nombre: 'Atrio central', codigo: 'A-00', x: 200, y: 116, w: 140, h: 118, gr: ['Prólogo', 'Laboratorio de profundización'], narr: 'El atrio conecta todas las áreas del CES-07. Sobre el vacío central cuelga el riel del Circuito de Representación Física de Datos (altura = nivel, avance = tiempo). Aquí comienza la investigación: NODO-7 activó el protocolo de recuperación SINÚ-07 con tu credencial.' },
+    { id: 'archivo', nombre: 'Archivo subterráneo', codigo: 'AR-01', x: 24, y: 70, w: 150, h: 78, gr: ['Capítulo 1'], sub: true, narr: 'Los siete registros originales no se perdieron: fueron aislados y protegidos aquí. Organizarlos recupera parte del historial. Las luces de la pared se encienden con cada registro recuperado.' },
+    { id: 'laboratorio', nombre: 'Laboratorio de calibración', codigo: 'LB-02', x: 196, y: 14, w: 148, h: 72, gr: ['Capítulo 2'], narr: 'Al reconstruir la gráfica, un brazo robótico marca los puntos y revela las diferencias entre los registros y la representación del antiguo circuito.' },
     { id: 'camara', nombre: 'Cámara hidráulica', codigo: 'CH-03', x: 24, y: 160, w: 150, h: 70, gr: ['Capítulo 3'], sub: true, narr: 'Depósitos, válvulas y una gráfica que cambia con cada nivel: predice, modifica, observa y explica.' },
     { id: 'mantenimiento', nombre: 'Mantenimiento', codigo: 'MT-04', x: 24, y: 244, w: 150, h: 62, gr: ['Capítulo 4'], sub: true, narr: 'Paneles, pistones y engranajes que despiertan a medida que completas los módulos.' },
-    { id: 'hangar', nombre: 'Hangar experimental', codigo: 'HG-05', x: 362, y: 116, w: 158, h: 118, gr: ['Capítulo 5'], narr: 'El carrito espera en la plataforma de salida. En 2D recorres la misma serie y la misma curva sobre la gráfica.' },
-    { id: 'nucleo', nombre: 'Núcleo de control', codigo: 'NC-07', x: 362, y: 14, w: 158, h: 72, gr: ['Capítulo 6'], narr: 'Holograma de los registros recuperados y consolas de validación. Aquí se guarda el historial restringido.' },
+    { id: 'hangar', nombre: 'Hangar experimental', codigo: 'HG-05', x: 362, y: 116, w: 158, h: 118, gr: ['Capítulo 5'], narr: 'El carrito espera en la plataforma de salida. El recorrido de validación comprueba las siete alturas; en 2D recorres la misma serie y la misma curva sobre la gráfica.' },
+    { id: 'nucleo', nombre: 'Núcleo de control', codigo: 'NC-07', x: 362, y: 14, w: 158, h: 72, gr: ['Capítulo 6'], narr: 'Holograma de los registros recuperados y consolas de validación. Al completar la validación se abre el historial restringido: la verdad del CES-07.' },
   ];
 
   private instrumento(id: string): HTMLElement {

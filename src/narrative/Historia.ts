@@ -16,7 +16,8 @@ export const DOCUMENTOS: Record<string, Doc> = {
     titulo: 'Consola de supervisión · Galería', origen: 'Atrio · Nivel +1',
     parrafos: [
       'Desde esta galería se supervisaba el paso del carrito por el vacío central del atrio.',
-      'Nota técnica: el riel es una <b>representación</b> de los registros. Para que sea fiable, la altura debe corresponder al nivel con <b>la misma escala en todo el recorrido</b>.',
+      'Nota técnica: el riel es una <b>representación</b> de los registros, con tres propósitos: <b>científico</b> (validar que datos y representación coincidan), <b>educativo</b> (sentir una gráfica) y de <b>acceso</b> (la prueba completa abre el historial restringido). Altura = nivel; avance = tiempo; el desplazamiento lateral es solo diseño arquitectónico.',
+      'Para que sea fiable, la altura debe corresponder al nivel con <b>la misma escala en todo el recorrido</b>. La velocidad del carrito no es la tasa de cambio de los datos.',
       'Pendiente (sin firmar): «verificar escala y ubicación de los puntos antes de reactivar».',
     ], pista: 'escala',
   },
@@ -25,7 +26,7 @@ export const DOCUMENTOS: Record<string, Doc> = {
     parrafos: [
       '<b>No reactivar el circuito sin comprobar la escala y la ubicación de los puntos.</b>',
       'La suspensión del CES-07 fue ordenada con una credencial de nivel de validación. El motivo permanece sellado hasta una auditoría.',
-      'Los registros originales se conservan en este archivo. <i>Nada debe borrarse.</i>',
+      'Los registros originales no se perdieron: se conservan <b>aislados y protegidos</b> en este archivo. <i>Nada debe borrarse.</i>',
     ], pista: 'orden',
   },
   ar_doc2: {
@@ -94,7 +95,8 @@ export const DOCUMENTOS: Record<string, Doc> = {
     parrafos: [
       'Acceso reconocido: portador = <b>ID-0417</b>.',
       'Fragmento recuperado: «el último comando enviado a mi unidad provino de este mismo perfil».',
-      'No puedo completar el historial. Ese registro solo se abre desde el Núcleo.',
+      'Protocolo de recuperación SINÚ-07: se activó solo, al cumplirse sus condiciones, y exige un auditor con credencial de validación. Por eso envié la señal con su credencial.',
+      'No puedo completar el historial. Ese registro solo se abre desde el Núcleo, tras validar el circuito.',
     ], pista: 'nodo',
   },
 };
