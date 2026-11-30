@@ -66,7 +66,21 @@ export class AudioFx {
   /** Suspende o reanuda el contexto (pestaña oculta, bitácora, etc.) para ahorrar batería. */
   suspender(v: boolean): void { if (!this.ctx) return; try { if (v && this.ctx.state === 'running') void this.ctx.suspend(); else if (!v && this.ctx.state === 'suspended' && this.estado === 'activo') void this.ctx.resume(); } catch { /* sin audio */ } }
   /** Zona actual: la lluvia se oye con fuerza en el exterior y amortiguada dentro. */
-  setZona(z: string | null): void { if (!this.ctx) return; const v = z === 'exterior' || z === 'camino' || z === 'carretera' || z === 'sendero' ? 0.12 : z === 'vestibulo' ? 0.05 : z === 'atrio' ? 0.025 : 0; this.gLluvia.gain.setTargetAtTime(this.efectos ? v * this.k('ambiente') : 0, this.ctx.currentTime, 0.4); }
+  setZona(z: string | null): void { if (!this.ctx) return; const v = z === 'exterior' ? 0.12 : z === 'vestibulo' ? 0.05 : z === 'atrio' ? 0.025 : 0; this.gLluvia.gain.setTargetAtTime(this.efectos ? v * this.k('ambiente') : 0, this.ctx.currentTime, 0.4); }
+  /** Motor del todoterreno (canal «maquinaria»): vel 0–1 y acelerador 0–1; vel < 0 lo apaga. Se genera por código. */
+  private motorN: { o1: OscillatorNode; o2: OscillatorNode; f: BiquadFilterNode; g: GainNode } | null = null;
+  motor(vel: number, acel = 0): void {
+    if (!this.ctx || this.estado !== 'activo') return; const c = this.ctx, t = c.currentTime;
+    if (vel < 0) { if (this.motorN) this.motorN.g.gain.setTargetAtTime(0, t, 0.15); return; }
+    if (!this.motorN) {
+      const o1 = c.createOscillator(), o2 = c.createOscillator(), f = c.createBiquadFilter(), g = c.createGain(); o1.type = 'sawtooth'; o2.type = 'square'; o2.detune.value = 14; f.type = 'lowpass'; g.gain.value = 0;
+      o1.connect(f); o2.connect(f); f.connect(g).connect(this.gMaq); o1.start(); o2.start(); this.motorN = { o1, o2, f, g };
+    }
+    const m = this.motorN, fr = 36 + vel * 92 + acel * 9; m.o1.frequency.setTargetAtTime(fr, t, 0.08); m.o2.frequency.setTargetAtTime(fr * 0.5, t, 0.08); m.f.frequency.setTargetAtTime(240 + vel * 1100 + acel * 300, t, 0.1);
+    m.g.gain.setTargetAtTime(this.efectos ? (0.05 + 0.07 * vel + 0.03 * acel) * this.k('maquinaria') : 0, t, 0.1);
+  }
+  /** Choque del vehículo (f = 0–1). */
+  impacto(f = 0.5): void { this.golpe(0.3, 420, 0.3 * f + 0.05); this.tono(130, 48, 0.22, 'square', 0.12 * f + 0.03); }
   rumble(vel: number): void { if (!this.ctx) return; this.gRiel.gain.setTargetAtTime(this.efectos ? Math.min(0.4, vel * 0.04) * this.k('maquinaria') : 0, this.ctx.currentTime, 0.1); }
 
   private tono(f0: number, f1: number, dur: number, tipo: OscillatorType = 'sine', vol = 0.3, ret = 0): void {

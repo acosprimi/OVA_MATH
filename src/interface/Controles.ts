@@ -23,7 +23,7 @@ export class Controles {
   private obj: Campo | null = null; private modo: 'num' | 'txt' = 'txt'; private mayus = false; private simb = false; private inicial = '';
   private mo: MutationObserver; private repetir: ReturnType<typeof setInterval> | null = null; private espera: ReturnType<typeof setTimeout> | null = null;
 
-  constructor(private estado: Estado, readonly tactil: boolean, root: HTMLElement) {
+  constructor(private estado: Estado, private readonly esTactil: boolean | (() => boolean), root: HTMLElement) {
     this.root = root;
     this.cab = h('div', { class: 'vk-cab' }); this.cuerpo = h('div', { class: 'vk-cuerpo' });
     this.vk = h('div', { id: 'vk', class: 'vk', hidden: true, role: 'group', 'aria-label': 'Teclado en pantalla' }, this.cab, this.cuerpo);
@@ -39,6 +39,8 @@ export class Controles {
   }
 
   /** ¿Se usan los teclados propios? */
+  /** El método de entrada puede cambiar durante la partida (toque, teclado, ratón): se consulta cada vez. */
+  get tactil(): boolean { return typeof this.esTactil === 'function' ? this.esTactil() : this.esTactil; }
   get activo(): boolean { const t = this.estado.p.ajustes.teclado ?? 'auto'; return t === 'siempre' || (t === 'auto' && this.tactil); }
   /** Reaplica (p. ej. al cambiar la preferencia de teclado en Configuración). */
   refrescar(): void {

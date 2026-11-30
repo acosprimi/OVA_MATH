@@ -1,5 +1,7 @@
 import './interface/style.css';
 import './interface/centro.css';
+import './interface/menu.css';
+import { Entrada } from './interface/Entrada';
 import { Estado } from './core/Estado';
 import { SaveStore, browserStorage } from './storage/SaveStore';
 import { AudioFx } from './engine/AudioFx';
@@ -33,8 +35,9 @@ try {
   const estado = new Estado(new SaveStore(browserStorage()));
   const plano = generarPlano(), audio = new AudioFx(), voces = new Voces();
   const ui = new UI(estado, plano, proxy);
-  const tactil = window.matchMedia?.('(pointer: coarse)').matches || navigator.maxTouchPoints > 0;
-  const controles = new Controles(estado, tactil, raiz);
+  // Método de entrada: capacidades del dispositivo + eventos reales (toque, teclado, ratón); nunca el ancho de pantalla.
+  const entrada = new Entrada(undefined, estado.p.ajustes.controles ?? 'auto');
+  const controles = new Controles(estado, () => entrada.tactil, raiz);
   const bit = new Bitacora(estado, ui.capas, () => audio.clic());
   const ctx2d = { estado, abrirBitacora: (s?: string) => { void bit.abrir(s); }, sonido: (n: 'ok' | 'mal' | 'clic') => { if (n === 'ok') audio.ok(); else if (n === 'mal') audio.mal(); else audio.clic(); }, capas: ui.capas };
   const hub = new Hub2D(estado, ui, ctx2d);
@@ -46,27 +49,14 @@ try {
     for (const c of ['musica', 'ambiente', 'efectos', 'maquinaria'] as const) audio.canal(c, aj.audio[c].vol, aj.audio[c].mute);
     for (const c of ['narrador', 'asistente'] as const) voces.fijar(c, aj.audio[c].vol, aj.audio[c].mute);
   };
-  let juego: Juego | null = null, arrancando = false, pendiente: 'nueva' | 'continuar' | null = null;
+  let juego: Juego | null = null, arrancando = false, menuP: Promise<void> | null = null;
   const volverAlMenu = () => { ui.menuPrincipal(true); };
   /**
-   * Menú con fondo 3D cinematográfico: crea el mundo SOLO con las tres zonas ligeras del núcleo (exterior, vestíbulo,
-   * atrio) — nunca toda la instalación. Si WebGL falla o tarda, el menú estático CSS sigue funcionando con todo disponible.
-   */
-  const arrancarMenu3D = async (): Promise<void> => {
-    if (juego || arrancando) return; arrancando = true;
-    try {
-      juego = new Juego(canvas, shell);
-      await juego.iniciar(); listo = true; document.body.classList.add('mundo3d');
-    } catch (e) { console.error(e); juego = null; /* sin WebGL: el menú estático y el modo 2D siguen disponibles */ }
-    finally { arrancando = false; const p = pendiente; pendiente = null; if (p) void arrancar3D(p); }
-  };
-  /**
-   * El mundo 3D completo se prepara al pulsar Jugar/Continuar (dentro del gesto: ya se pidió la pantalla completa).
-   * El modo 2D, los contenidos, la bitácora y la configuración funcionan sin Three.js.
+   * El mundo 3D se crea SOLO bajo demanda (Jugar/Continuar). El menú, el modo 2D, los contenidos, la bitácora y la configuración
+   * funcionan sin inicializar Three.js, WebGL, modelos, texturas ni el mundo. La pantalla completa ya se pidió dentro del gesto.
    */
   const arrancar3D = async (inicio: 'nueva' | 'continuar') => {
-    if (arrancando) { pendiente = inicio; ui.els.menu!.hidden = true; ui.mostrarCarga('Preparando el mundo 3D…'); return; }
-    arrancando = true;
+    if (arrancando) return; arrancando = true;
     ui.els.menu!.hidden = true; ui.mostrarCarga('Preparando el mundo 3D…');
     const vig = window.setTimeout(() => {
       const c = document.querySelector('#carga .carga-cont'); if (!c || listo) return;
@@ -74,6 +64,7 @@ try {
     }, 12000);
     try {
       await new Promise((r) => setTimeout(r, 30)); // deja pintar la pantalla de carga
+      if (menuP) await menuP.catch(() => { /* el fondo del menú falló: se intenta el juego completo */ });
       if (!juego) juego = new Juego(canvas, shell);
       await juego.iniciar(inicio); listo = true; document.body.classList.add('mundo3d');
     } catch (e) {
@@ -82,7 +73,7 @@ try {
   };
   const base = (): AccionesUI => ({
     nueva: () => { void arrancar3D('nueva'); }, continuar: () => { void arrancar3D('continuar'); }, bitacora: (s) => { void bit.abrir(s); }, reanudar: () => { /* */ }, volverMenu: () => { /* */ },
-    aplicarAjustes: () => { ui.aplicarAjustesVisuales(estado.p.ajustes); aplicarAudio(); controles.refrescar(); estado.guardar(); },
+    aplicarAjustes: () => { entrada.fijarPreferencia(estado.p.ajustes.controles ?? 'auto'); ui.aplicarAjustesVisuales(estado.p.ajustes); aplicarAudio(); controles.refrescar(); estado.guardar(); },
     leerDoc: (id) => { void import('./interface/Actividades').then((A) => A.mostrarDoc(ctx2d, id)); }, clic: () => audio.clic(), importar: (j) => estado.importar(j),
     reiniciar: () => { estado.reiniciar(); estado.p.iniciado = false; estado.guardar(true); hub.pintar(); volverAlMenu(); }, guardar: () => { estado.guardar(true); return estado.guardadoOk === true; },
     nodoNivel: () => '', salirRide: () => { /* */ }, modo2d: () => hub.abrir({ volver: volverAlMenu }), guia: () => { /* */ }, camara: () => { /* */ },
@@ -94,10 +85,23 @@ try {
   document.addEventListener('pointerdown', () => { if (audio.estado !== 'activo' && !listo) void audio.activar(); }, { passive: true, once: true });
   aplicarAudio();
 
-  const shell = { estado, ui, audio, plano, hub, voces, controles, delegar: (a: AccionesUI) => { destino = a; } };
+  const shell = { estado, ui, audio, plano, hub, voces, controles, entrada, delegar: (a: AccionesUI) => { destino = a; } };
   destino = base(); ui.aplicarAjustesVisuales(estado.p.ajustes);
   ui.ocultarCarga(); ui.menuPrincipal(true);
-  void arrancarMenu3D(); // fondo 3D del menú (solo exterior+vestíbulo+atrio); sin WebGL queda el menú estático
+  /**
+   * Fondo del menú: el atrio real del CES-07 (solo esa zona, sin construir el resto del mundo). En Android de gama baja, sin WebGL o por
+   * preferencia se queda la ilustración estática; en todos los casos «Modo 2D» y «Contenidos» funcionan sin 3D.
+   */
+  const hayWebGL = (): boolean => { try { const c = document.createElement('canvas'), g = (c.getContext('webgl2') ?? c.getContext('webgl')) as WebGLRenderingContext | null; g?.getExtension('WEBGL_lose_context')?.loseContext(); return !!g; } catch { return false; } };
+  const gamaBaja = (): boolean => { const n = navigator as Navigator & { deviceMemory?: number }; const movil = entrada.tactil || /Android/i.test(navigator.userAgent); return movil && ((n.deviceMemory ?? 4) <= 4 || (navigator.hardwareConcurrency ?? 4) <= 4); };
+  const quiere3D = (): boolean => { const f = estado.p.ajustes.fondoMenu ?? 'auto'; if (f === 'simple' || !hayWebGL()) return false; return f === '3d' || !gamaBaja(); };
+  if (quiere3D()) {
+    window.setTimeout(() => {
+      menuP = (async () => { juego = new Juego(canvas, shell); await juego.iniciarMenu(); document.body.classList.add('mundo3d'); })();
+      menuP.catch((e) => { console.error(e); juego = null; menuP = null; destino = base(); document.body.classList.remove('mundo3d'); });
+    }, 150);
+  }
+  window.setInterval(() => { if (!juego) audio.actualizar(0.5); }, 500); // música ambiental del menú cuando no hay escena 3D
   window.addEventListener('unhandledrejection', (ev) => { console.error(ev.reason); });
   window.addEventListener('error', (ev) => { console.error(ev.error ?? ev.message); });
 } catch (e) { falloFatal(e); }

@@ -5,6 +5,8 @@
 export interface ElementosInput {
   joystick: HTMLElement; zonaCamara: HTMLElement; canvas: HTMLElement;
   btnSaltar: HTMLElement; btnCorrer: HTMLElement; btnInteractuar: HTMLElement; btnAcel: HTMLElement; btnFreno: HTMLElement;
+  /** Mandos táctiles de conducción (solo existen y se muestran durante el viaje en todoterreno). */
+  conduccion?: { izq: HTMLElement; der: HTMLElement; acel: HTMLElement; freno: HTMLElement; mano: HTMLElement };
 }
 export class Input {
   moveX = 0; moveY = 0; yawDelta = 0; pitchDelta = 0; saltar = false; correr = false;
@@ -16,6 +18,9 @@ export class Input {
   private joyX = 0; private joyY = 0; private correrToggle = false;
   private joyEl: HTMLElement; private knob: HTMLElement; private btnCorrer: HTMLElement;
   private bAcel = false; private bFreno = false;
+  /** Conducción: acelerador −1…1 (negativo = freno/reversa), giro −1…1 (positivo = izquierda), freno de mano. */
+  vAcel = 0; vGiro = 0; vMano = false;
+  private tc = { izq: false, der: false, acel: false, freno: false, mano: false };
 
   constructor(el: ElementosInput) {
     this.joyEl = el.joystick; this.knob = el.joystick.firstElementChild as HTMLElement; this.btnCorrer = el.btnCorrer;
@@ -44,6 +49,7 @@ export class Input {
     el.btnCorrer.addEventListener('click', () => { this.correrToggle = !this.correrToggle; el.btnCorrer.classList.toggle('activo', this.correrToggle); el.btnCorrer.setAttribute('aria-pressed', String(this.correrToggle)); });
     const mantener = (b: HTMLElement, set: (v: boolean) => void) => { b.addEventListener('pointerdown', (e) => { e.preventDefault(); set(true); b.setPointerCapture(e.pointerId); b.classList.add('activo'); }); const f = () => { set(false); b.classList.remove('activo'); }; b.addEventListener('pointerup', f); b.addEventListener('pointercancel', f); b.addEventListener('lostpointercapture', f); };
     mantener(el.btnAcel, (v) => { this.bAcel = v; }); mantener(el.btnFreno, (v) => { this.bFreno = v; });
+    if (el.conduccion) { const c = el.conduccion; mantener(c.izq, (v) => { this.tc.izq = v; }); mantener(c.der, (v) => { this.tc.der = v; }); mantener(c.acel, (v) => { this.tc.acel = v; }); mantener(c.freno, (v) => { this.tc.freno = v; }); mantener(c.mano, (v) => { this.tc.mano = v; }); }
   }
 
   private joyMove(e: PointerEvent): void {
@@ -64,6 +70,10 @@ export class Input {
     this.acelerar = this.bAcel || k.has('KeyW') || k.has('ArrowUp') || k.has('Space');
     this.frenar = this.bFreno || k.has('KeyS') || k.has('ArrowDown');
     if (!this.activo) { this.saltar = false; }
+    const acel = k.has('KeyW') || k.has('ArrowUp') || this.tc.acel, fre = k.has('KeyS') || k.has('ArrowDown') || this.tc.freno;
+    this.vAcel = this.activo ? (acel ? 1 : 0) - (fre ? 1 : 0) : 0;
+    this.vGiro = this.activo ? (k.has('KeyA') || k.has('ArrowLeft') || this.tc.izq ? 1 : 0) - (k.has('KeyD') || k.has('ArrowRight') || this.tc.der ? 1 : 0) : 0;
+    this.vMano = this.activo && (k.has('Space') || this.tc.mano);
   }
   pulso(n: string): boolean { const t = this.pulsos.has(n); this.pulsos.delete(n); return t; }
   limpiarPulsos(): void { this.pulsos.clear(); this.saltar = false; this.yawDelta = 0; this.pitchDelta = 0; }

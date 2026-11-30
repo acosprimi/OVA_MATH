@@ -1,7 +1,7 @@
 // Verificación en Chromium (escritorio y emulación táctil horizontal/vertical) del HTML autónomo.
 // Requiere `npm i -D playwright` y un Chromium (`npx playwright install chromium`).
 // Uso: node scripts/verificar-navegador.mjs dist/index.html [carpeta_capturas]
-// Comprueba: carga por file:// sin solicitudes externas, menú minimalista (Iniciar/Continuar, Contenidos, Configuración, Créditos),
+// Comprueba: carga por file:// sin solicitudes externas, menú minimalista (Jugar/Continuar, Contenidos, Configuración, Créditos),
 // bitácora desde el menú, partida nueva + omitir cinemática, caminar con teclado, línea guía, pausa del 3D con la bitácora,
 // modo 2D con actividades, y que todas las actividades puedan construirse y verificarse sin excepciones.
 // NO sustituye la prueba en un Android real (ver PRUEBA_ANDROID.md).
@@ -22,13 +22,13 @@ async function abrir(ancho, alto, tactil) {
   await page.waitForSelector('#menu:not([hidden])', { timeout: 120000 });
   return page;
 }
-const btnTxt = (page) => page.$$eval('#menu .menu-b', (n) => n.map((x) => x.textContent.trim()));
+const btnTxt = (page) => page.$$eval('#menu .mp-it', (n) => n.map((x) => x.textContent.trim()));
 
 // ---------- 1. Escritorio / móvil horizontal ----------
 let page = await abrir(844, 390, true);
-await page.waitForFunction(() => !document.querySelector('#menu .menu-b.pri')?.disabled, null, { timeout: 120000 });
+await page.waitForFunction(() => !document.querySelector('#menu .mp-it.pri')?.disabled, null, { timeout: 120000 });
 const t = await btnTxt(page);
-ok(t.some((x) => /Iniciar|Continuar/.test(x)) && t.some((x) => /Contenidos/.test(x)) && t.some((x) => /Configuración/.test(x)) && t.some((x) => /Créditos/.test(x)), 'menú minimalista: ' + t.join(' | '));
+ok(t.some((x) => /Jugar|Continuar/.test(x)) && t.some((x) => /Contenidos/.test(x)) && t.some((x) => /Configuración/.test(x)) && t.some((x) => /Créditos/.test(x)), 'menú minimalista: ' + t.join(' | '));
 ok((await page.$$eval('#ui *', (n) => n.filter((e) => /[\u{1F300}-\u{1FAFF}]/u.test(e.textContent) && e.children.length === 0).length)) === 0, 'sin emojis en la interfaz (iconos SVG)');
 await page.screenshot({ path: `${out}/menu.png` });
 await page.click('text=Contenidos'); await page.click('text=Bitácora'); await page.waitForSelector('#bit, .bitacora, .libro', { timeout: 8000 }).catch(() => {});
@@ -36,7 +36,8 @@ await page.screenshot({ path: `${out}/bitacora_menu.png` });
 ok(await page.evaluate(() => window.__sinu.juego.pausa3D === true), 'el 3D se pausa mientras se consulta la bitácora');
 await page.keyboard.press('Escape'); await page.evaluate(() => document.querySelectorAll('.capa .cerrar,.bit-cerrar,#bit .cerrar').forEach((e) => e.click())); await page.waitForTimeout(500);
 await page.evaluate(() => { document.querySelectorAll('.capa').forEach((c) => c.remove()); });
-await page.click('text=Iniciar'); await page.waitForTimeout(1500);
+await page.evaluate(() => { window.__sinu.estado.p.ajustes.omitirPrologo = true; }); // esta sección prueba la historia sin el viaje; el prólogo se prueba más abajo
+await page.click('.mp-it.pri'); await page.waitForTimeout(2500);
 await page.click('#omitir'); await page.waitForTimeout(1800);
 ok(await page.evaluate(() => window.__sinu.juego.modo === 'explorar'), 'tras omitir la cinemática se puede explorar');
 const p0 = await page.evaluate(() => ({ ...window.__sinu.juego.pos }));
@@ -51,9 +52,21 @@ ok(await page.evaluate(() => window.__sinu.juego.guia.malla.visible || window.__
 await page.screenshot({ path: `${out}/guia.png` });
 await page.close();
 
+// ---------- 1b. Prólogo jugable: viaje en todoterreno y controles de PC (sin controles táctiles) ----------
+page = await abrir(1280, 720, false);
+await page.waitForFunction(() => !document.querySelector('#menu .mp-it.pri')?.disabled, null, { timeout: 120000 });
+await page.click('.mp-it.pri'); await page.waitForSelector('#omitir', { state: 'visible', timeout: 120000 }); await page.waitForTimeout(1500);
+await page.click('#omitir'); await page.waitForTimeout(2500);
+ok(await page.evaluate(() => window.__sinu.juego.pr.activo && window.__sinu.juego.modo === 'explorar'), 'prólogo: el protagonista aparece junto a la carretera con el control devuelto');
+ok(await page.evaluate(() => getComputedStyle(document.getElementById('tactil')).display === 'none'), 'PC: sin joystick ni botones táctiles');
+await page.evaluate(() => window.__sinu.juego.subirVehiculo(true)); await page.waitForTimeout(800);
+await page.keyboard.down('w'); await page.waitForTimeout(4000);
+ok(await page.evaluate(() => window.__sinu.juego.ctl.kmh > 15 && getComputedStyle(document.getElementById('d-touch')).display === 'none'), 'el todoterreno acelera con W y no se muestran mandos táctiles');
+await page.screenshot({ path: `${out}/conduccion.png` }); await page.keyboard.up('w'); await page.close();
+
 // ---------- 2. Modo 2D y actividades ----------
 page = await abrir(844, 390, true);
-await page.waitForFunction(() => !document.querySelector('#menu .menu-b.pri')?.disabled, null, { timeout: 120000 });
+await page.waitForFunction(() => !document.querySelector('#menu .mp-it.pri')?.disabled, null, { timeout: 120000 });
 await page.click('text=Contenidos'); await page.click('text=Modo 2D'); await page.waitForSelector('#hub2d:not([hidden]) .h2d-card', { timeout: 8000 });
 ok((await page.$$('#hub2d .h2d-card')).length >= 18, 'modo 2D lista todas las actividades');
 await page.screenshot({ path: `${out}/modo2d.png` });
@@ -70,7 +83,7 @@ await page.close();
 
 // ---------- 3. Móvil vertical: bitácora legible ----------
 page = await abrir(390, 800, true);
-await page.waitForFunction(() => !document.querySelector('#menu .menu-b.pri')?.disabled, null, { timeout: 120000 });
+await page.waitForFunction(() => !document.querySelector('#menu .mp-it.pri')?.disabled, null, { timeout: 120000 });
 await page.click('text=Contenidos'); await page.click('text=Bitácora'); await page.waitForTimeout(1200);
 await page.screenshot({ path: `${out}/bitacora_vertical.png` });
 const desborda = await page.evaluate(() => document.documentElement.scrollWidth > window.innerWidth + 2);

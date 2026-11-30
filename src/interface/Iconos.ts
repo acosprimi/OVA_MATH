@@ -52,6 +52,13 @@ export const ICONOS: Record<string, string> = {
   starO: S('<path d="M12 3l2.7 5.6 6.1.9-4.4 4.3 1 6.1L12 17l-5.4 2.9 1-6.1-4.4-4.3 6.1-.9z"/>'),
   expand: S('<path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/>'),
   route: S('<circle cx="6" cy="18" r="2"/><circle cx="18" cy="6" r="2"/><path d="M8 18h6a3 3 0 000-6h-4a3 3 0 010-6h6"/>'),
+  izq: S('<path d="M15 5l-7 7 7 7"/>'), der: S('<path d="M9 5l7 7-7 7"/>'),
+  coche: S('<path d="M3.5 15.5v-3l2-4.5h11l2.5 4.5 2 .8v2.2zM5 15.5v2M18.5 15.5v2M6 12h9"/><circle cx="7.5" cy="16.5" r="1.4"/><circle cx="17" cy="16.5" r="1.4"/>'),
+  volumen: S('<path d="M4 9.5v5h3.5L12 18.5v-13L7.5 9.5zM15.5 9a4 4 0 010 6M18 6.5a7.5 7.5 0 010 11"/>'),
+  silencio: S('<path d="M4 9.5v5h3.5L12 18.5v-13L7.5 9.5zM16 9.5l5 5M21 9.5l-5 5"/>'),
+  flecha: S('<path d="M5 12h14M13 6l6 6-6 6"/>'),
+  rueda: S('<circle cx="12" cy="12" r="8"/><circle cx="12" cy="12" r="2"/><path d="M12 4v6M4.5 14l5.5-2M19.5 14l-5.5-2"/>'),
+  teclado: S('<rect x="3" y="6.5" width="18" height="11" rx="2"/><path d="M7 10h.01M10 10h.01M13 10h.01M16 10h.01M7 14h10"/>'),
   flat: S('<rect x="3" y="5" width="18" height="14" rx="2"/><path d="M7 15l3-4 3 2 4-5"/>'),
 };
 

@@ -23,13 +23,14 @@ test('los emojis se sustituyen por iconos SVG (también en contenido dinámico)'
   assert.ok(el.querySelector('.ico svg'));
 });
 
-test('menú principal minimalista: Iniciar, Contenidos, Configuración, Créditos', async () => {
+test('menú principal minimalista: Jugar, Contenidos, Modo 2D, Configuración, Créditos', async () => {
   const { Estado, SaveStore, plano, UI } = await mod(); const ui = new UI(new Estado(new SaveStore(mem())), plano(), acc);
   ui.menuPrincipal(true); await new Promise((r) => setTimeout(r, 20));
-  const t = [...document.querySelectorAll('#menu .menu-b')].map((b) => b.textContent!.trim());
-  assert.ok(/Iniciar/.test(t[0]!) && t.some((x) => /Contenidos/.test(x)) && t.some((x) => /Configuración/.test(x)) && t.some((x) => /Créditos/.test(x)), t.join('|'));
+  const t = [...document.querySelectorAll('#menu .mp-it')].map((b) => b.textContent!.trim());
+  assert.ok(/Jugar/.test(t[0]!) && t.some((x) => /Contenidos/.test(x)) && t.some((x) => /Configuración/.test(x)) && t.some((x) => /Créditos/.test(x)), t.join('|'));
   assert.ok(t.some((x) => /Modo 2D/.test(x)), 'el modo 2D es accesible desde el menú');
-  assert.ok(t.length <= 5, 'menú minimalista: Iniciar, Modo 2D, Contenidos, Configuración, Créditos');
+  assert.ok(t.length <= 7, 'menú minimalista: Jugar, Continuar, Contenidos, Modo 2D, Configuración, Créditos, Pantalla completa');
+  assert.ok(document.querySelector('#menu h1')!.textContent!.replace(/\s/g, '') === 'SINÚQUEST' && /El misterio de los siete registros/.test(document.querySelector('#menu .mp-titulo p')!.textContent!), 'título con composición propia');
 });
 
 test('el modo 2D permite completar el diagnóstico y todos los capítulos en orden, con el mismo progreso', async () => {

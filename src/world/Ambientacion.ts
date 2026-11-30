@@ -21,9 +21,9 @@ export function ambientar(id: string, L: LoteLike): void {
   switch (id) {
     case 'exterior': {
       // cerca perimetral, postes de iluminación y balizas de acceso
-      for (let x = -41; x <= 41; x += 4) L.cil(x, 0, 55.5, 2.4, 0.07, 'metal', 6);
+      for (let x = -41; x <= 41; x += 4) if (Math.abs(x) > 7) L.cil(x, 0, 55.5, 2.4, 0.07, 'metal', 6);
       for (let z = 25; z <= 55; z += 4) { L.cil(-41.5, 0, z, 2.4, 0.07, 'metal', 6); L.cil(41.5, 0, z, 2.4, 0.07, 'metal', 6); }
-      for (const y of [0.9, 1.6, 2.3]) { L.centrada(0, y, 55.5, 83, 0.04, 0.04, 'reja'); L.centrada(-41.5, y, 40, 0.04, 0.04, 31, 'reja'); L.centrada(41.5, y, 40, 0.04, 0.04, 31, 'reja'); }
+      for (const y of [0.9, 1.6, 2.3]) { L.centrada(-24.5, y, 55.5, 35, 0.04, 0.04, 'reja'); L.centrada(24.5, y, 55.5, 35, 0.04, 0.04, 'reja'); L.centrada(-41.5, y, 40, 0.04, 0.04, 31, 'reja'); L.centrada(41.5, y, 40, 0.04, 0.04, 31, 'reja'); }
       for (const [x, z] of [[-14, 33], [14, 33], [-14, 46], [14, 46], [-27, 40], [27, 40]] as const) { L.cil(x, 0, z, 7, 0.1, 'metal', 8); L.centrada(x, 7.1, z, 1.3, 0.18, 0.5, 'oscuro'); L.centrada(x, 6.98, z, 1.1, 0.05, 0.38, 'luzBlanca'); L.caja(x - 0.3, 0, z - 0.3, x + 0.3, 0.35, z + 0.3, 'hormigon'); }
       for (let x = -10; x <= 10; x += 2.5) L.centrada(x, 0.008, 28, 0.9, 0.012, 0.18, 'luzAmbar'); // marcas de acceso
       break;

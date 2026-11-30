@@ -41,3 +41,21 @@ HTML único en `dist/index.html` (copia en `Entrega/SinuQuest.html`). `npm run c
 
 ## Mapa rápido de archivos clave
 `src/main.ts` · `src/Juego.ts` · `src/engine/{Voces,Perfiles,Pruebas,AudioFx}.ts` · `src/interface/{AsistenteVoz,Controles,Centro,PanelPruebas,Hub2D,UI,Actividades,Asistente}.ts` · `src/contenido/{Recursos,Temas}.ts` · `src/narrative/{Escenas,Historia}.ts` · `src/world/{Navegador,LineaGuia,Maquinaria,Mundo}.ts` · `src/core/{Estado,Bus}.ts` · `tests/nuevas.test.ts`.
+
+
+---
+# Intervención final (acabado y prólogo jugable)
+
+## Hecho
+- Menú principal nuevo (`interface/MenuPrincipal.ts`, `interface/menu.css`): título compuesto, lista minimalista con iconos SVG, escena 3D del atrio (solo esa zona, `Mundo.mostrarSolo`) con cámara lenta, carrito en el riel, maquinaria y polvo según perfil; alternativa SVG estática; transiciones suaves (entrada, atenuación al abrir paneles, salida).
+- Créditos (`interface/Creditos.ts`) y texto de `CREDITOS`.
+- Método de entrada (`interface/Entrada.ts`) con ajuste «Método de entrada»; `body.tactil`/`body.teclado` y `body[data-modo]` gobiernan qué mandos se ven (CSS). Mandos del carrito (Acelerar/Frenar) solo en táctil; en PC, pista de teclas.
+- Prólogo: `world/Prologo.ts` (paisaje, carretera, señales, guía `GuiaVia`), `vehiculo/{Via,ControlVehiculo,Todoterreno}.ts`, escenas `prologo`, `llegada_ces`, `entrada` (`narrative/Escenas.ts`), integración en `Juego.ts` (modo `conducir`, subir/bajar, cámara, llegada, estacionamiento, recuperación, liberación), motor e impacto en `AudioFx`, acceso de vehículos en la reja sur del exterior (`world/Plano.ts`, 12 m con dos pilares).
+- Entrada suave a cada cinemática (sin cortes secos); `Omitir prólogo`; modo de pruebas con tres accesos al prólogo.
+- Pruebas nuevas: `tests/final.test.ts` (carretera, controlador, entrada, escenas, créditos, acceso vehicular) y `tests/prologo.test.ts` (construcción real del paisaje y del vehículo con los tres perfiles y su liberación).
+
+## NO verificado (honestidad)
+1. **No hubo navegador en este entorno** (Chromium no arranca: faltan librerías del sistema y no hay permisos para instalarlas). Todo lo visual y de tiempo real (aspecto del menú 3D, encuadres de las nuevas cinemáticas, sensación de conducción, rendimiento, FPS, audio, voces, pantalla completa, Android físico) **no se ha visto ni medido**. Las posiciones de cámara del prólogo se derivaron de la geometría de la carretera y del plano del exterior. Falta ejecutar `npm run verify:browser` (ampliado con una comprobación del prólogo y de que en PC no hay mandos táctiles) y `PRUEBA_ANDROID.md`.
+2. Se verificaron con pruebas automáticas: matemática de la carretera y del controlador (aceleración, freno, giro, marcha atrás, colisiones, desatasco), detección de entrada, construcción/liberación del paisaje y del vehículo con los tres perfiles, escenas, créditos, acceso vehicular y que el resto de la suite (92 → 94 pruebas) sigue pasando.
+3. La mejora de «detalles visuales finales» de los escenarios interiores (hologramas, pantallas, materiales) fue **moderada**: el esfuerzo se dedicó al prólogo, al menú y a la entrada; no se modificaron los interiores.
+4. El prólogo usa la síntesis de voz local del dispositivo; sin voces, solo subtítulos.

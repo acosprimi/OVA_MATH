@@ -6,7 +6,9 @@ import { CREDITOS, DOCUMENTOS, PISTAS_TEXTO, PISTAS_TOTAL } from '../narrative/H
 import type { Plano } from '../world/Plano';
 import { h, $, esc } from './Dom';
 import { svgGrafica } from './Graficas';
-import { instalarIconos } from './Iconos';
+import { instalarIconos, ICONOS } from './Iconos';
+import { construirMenu } from './MenuPrincipal';
+import { abrirCreditos } from './Creditos';
 import { abrirPanelPruebas, type AccPruebas } from './PanelPruebas';
 import { PERFILES, grafico, resolverGrafico, type Calidad } from '../engine/Perfiles';
 import { CANALES_AUDIO, type CanalAudio } from '../core/Estado';
@@ -17,7 +19,7 @@ export interface AccionesUI {
   nueva: () => void; continuar: () => void; bitacora: (s?: string) => void; reanudar: () => void; volverMenu: () => void; aplicarAjustes: () => void;
   leerDoc: (id: string) => void; clic: () => void; importar: (json: string) => string | null; reiniciar: () => void; guardar: () => boolean;
   nodoNivel: (n: number) => string; salirRide: () => void; modo2d: () => void; guia: () => void; camara: () => void;
-  pruebas?: () => void; ayuda?: () => void; salirPruebas?: () => void; pausa3D?: (v: boolean) => void;
+  pausarJuego?: () => void; pruebas?: () => void; ayuda?: () => void; salirPruebas?: () => void; pausa3D?: (v: boolean) => void;
 }
 /** Centro de conocimiento (interface/Centro.ts): lo registra main.ts. */
 export interface CentroLike { abrir: (op?: { alCerrar?: () => void }) => void; abierto: boolean }
@@ -65,6 +67,20 @@ export class UI {
     e.rManual = h('div', { id: 'r-manual' }, e.bFreno, e.bAcel);
     e.rQuiz = h('div', { id: 'r-quiz', hidden: true });
     e.ride = h('div', { id: 'ride-hud', hidden: true }, h('div', { id: 'r-izq', class: 'caja' }, e.rGraf, e.rLect), h('div', { id: 'r-top' }, e.rVel, e.rEstado, e.rCam, e.rPausa, e.rRep, e.rSalir), e.rQuiz, e.rManual);
+    e.rHint = h('div', { id: 'r-hint', class: 'solo-teclado' }, h('b', null, 'W'), ' acelerar  ', h('b', null, 'S'), ' frenar  ', h('b', null, 'C'), ' cámara  ', h('b', null, 'Esc'), ' pausa');
+    e.ride!.append(e.rHint);
+    // HUD de conducción (prólogo): velocímetro, indicaciones de teclas solo en PC y mandos táctiles solo en dispositivos táctiles
+    const ic = (n: string) => h('span', { class: 'ico', html: ICONOS[n] ?? '' });
+    const mando = (id: string, n: string, label: string, cls = 'ab') => { const x = h('button', { id, class: cls, type: 'button', 'aria-label': label, title: label }, ic(n)); return x; };
+    e.dIzq = mando('d-izq', 'izq', 'Girar a la izquierda'); e.dDer = mando('d-der', 'der', 'Girar a la derecha'); e.dAcel = mando('d-acel', 'up', 'Acelerar', 'ab grande'); e.dFreno = mando('d-freno', 'stop', 'Frenar y marcha atrás', 'ab'); e.dMano = mando('d-mano', 'pause', 'Freno de mano', 'ab peq');
+    e.dBajar = h('button', { id: 'd-bajar', class: 'btn sec', type: 'button' }, ic('eject'), 'Bajar'); e.dRec = h('button', { id: 'd-rec', class: 'btn sec', type: 'button' }, ic('rotate'), 'Recolocar');
+    e.dVel = h('b', { id: 'd-vel' }, '0');
+    e.drive = h('div', { id: 'drive-hud' },
+      h('div', { id: 'd-vel-caja' }, e.dVel, h('small', null, 'km/h')),
+      h('div', { id: 'd-teclas', class: 'solo-teclado' }, h('span', null, h('b', null, 'W'), h('b', null, 'S'), ' acelerar / frenar'), h('span', null, h('b', null, 'A'), h('b', null, 'D'), ' girar'), h('span', null, h('b', null, 'Espacio'), ' freno de mano'), h('span', null, h('b', null, 'V'), ' cámara'), h('span', null, h('b', null, 'R'), ' recolocar')),
+      h('div', { id: 'd-acc', class: 'solo-tactil' }, e.dBajar, e.dRec),
+      h('div', { id: 'd-touch', class: 'solo-tactil' }, h('div', { class: 'd-izq' }, e.dIzq, e.dDer), h('div', { class: 'd-der' }, e.dFreno, e.dMano, e.dAcel)));
+    e.omitirPro = h('button', { id: 'omitir-prologo', class: 'btn sec', type: 'button', hidden: true }, ic('skip'), 'Omitir prólogo');
     // subtítulos, cine, capas, toast
     e.subQ = h('b'); e.subT = h('span');
     e.sub = h('div', { id: 'sub', hidden: true, 'aria-live': 'polite' }, e.subQ, e.subT);
@@ -79,9 +95,9 @@ export class UI {
     e.menu = h('div', { id: 'menu', hidden: true });
     e.carga = h('div', { id: 'carga' }, h('div', { class: 'carga-cont' }, h('div', { class: 'logo' }, 'CES-07'), h('p', null, 'Preparando el Centro Experimental Sinú…'), h('div', { class: 'progreso' }, h('i', { id: 'carga-barra' })), h('small', { id: 'carga-txt' }, 'Cargando atrio central')));
     instalarIconos(this.root);
-    this.root.append(e.hud, e.tactil, e.ride, e.sub, e.subAs, e.dbg, e.pruebasInd, e.cine, e.fundido, this.capas, e.menu, e.orient, e.toast, e.carga);
+    this.root.append(e.hud, e.tactil, e.ride, e.drive!, e.omitirPro!, e.sub, e.subAs, e.dbg, e.pruebasInd, e.cine, e.fundido, this.capas, e.menu, e.orient, e.toast, e.carga);
     e.bCentro!.onclick = () => { a.clic(); this.contenidos(); }; e.bFs!.onclick = () => { a.clic(); this.pantallaCompleta(); };
-    $('b-mapa').onclick = () => { a.clic(); this.mapa(); }; $('b-bit').onclick = () => { a.clic(); a.bitacora(); }; $('b-pausa').onclick = () => { a.clic(); this.pausa(); };
+    $('b-mapa').onclick = () => { a.clic(); this.mapa(); }; $('b-bit').onclick = () => { a.clic(); a.bitacora(); }; $('b-pausa').onclick = () => { a.clic(); if (a.pausarJuego) a.pausarJuego(); else this.pausa(); };
   }
 
   /* ---------- HUD ---------- */
@@ -145,39 +161,24 @@ export class UI {
     return { cerrar, el: cuerpo };
   }
 
-  pausa(extra?: { texto: string; f: () => void }): void {
+  pausa(): void {
     const a = this.a;
     const btn = (t: string, f: () => void, cls = 'btn menu-b') => h('button', { class: cls, type: 'button', onclick: () => { a.clic(); f(); } }, t);
     let p: { cerrar: () => void; el: HTMLElement };
     const wrap = h('div', { class: 'menu-lista' },
       btn('▶ Continuar', () => { p.cerrar(); a.reanudar(); }), btn('📖 Bitácora', () => a.bitacora()), btn('🗺 Mapa', () => this.mapa()), btn('📂 Documentos y pistas', () => this.documentos()),
-      btn('📊 Informe', () => this.informe()), btn('📚 Centro de conocimiento', () => this.contenidos()), btn('⛶ Pantalla completa', () => this.pantallaCompleta()), btn('⚙ Configuración', () => this.config()), btn('💾 Datos y respaldo', () => this.datos()),
-      extra ? btn(extra.texto, () => { p.cerrar(); extra.f(); }, 'btn menu-b ter') : null,
-      btn('🏠 Volver al menú', () => { p.cerrar(); a.volverMenu(); }));
+      btn('📊 Informe', () => this.informe()), btn('📚 Centro de conocimiento', () => this.contenidos()), btn('⛶ Pantalla completa', () => this.pantallaCompleta()), btn('⚙ Configuración', () => this.config()), btn('💾 Datos y respaldo', () => this.datos()), btn('🏠 Volver al menú', () => { p.cerrar(); a.volverMenu(); }));
     p = this.panel('Pausa', wrap, [], 'pausa'); p.el.parentElement?.querySelector('.btn.pri')?.addEventListener('click', () => a.reanudar());
   }
 
-  menuPrincipal(listo: boolean, aviso = ''): void {
-    const m = this.els.menu!, a = this.a; m.hidden = false; m.innerHTML = '';
-    const btn = (t: string, f: () => void, cls = 'btn menu-b', dis = false, sub = '') => h('button', { class: cls, type: 'button', disabled: dis || null, onclick: () => { a.clic(); f(); } }, h('span', { class: 'mb-t' }, t), sub ? h('small', { class: 'mb-s' }, sub) : null);
-    const hay = this.estado.hayProgreso;
-    // La pantalla completa se solicita SIEMPRE antes de cualquier carga asíncrona, dentro del gesto de la persona usuaria.
-    // También aquí —dentro del mismo gesto— se desbloquea la síntesis de voz: el narrador puede hablar sin una segunda interacción.
-    const jugar = (continuar: boolean) => { this.voces?.despertar(); this.fsEntrar(); this.cerrarMenu(continuar ? a.continuar : a.nueva); };
-    const nueva = () => { this.voces?.despertar(); this.fsEntrar(); if (hay && !confirm('Se perderá el progreso guardado. ¿Empezar una nueva investigación?')) return; this.cerrarMenu(a.nueva); };
-    m.append(
-      h('div', { class: 'menu-fondo', 'aria-hidden': 'true' }, h('i', { class: 'mf-malla' }), h('i', { class: 'mf-halo' })),
-      ...(this.pantallaCompletaDisponible ? [h('button', { class: 'ib menu-fs', type: 'button', 'aria-label': 'Pantalla completa', title: 'Pantalla completa', onclick: () => { a.clic(); this.pantallaCompleta(); } }, '⛶')] : []),
-      h('div', { class: 'menu-cont' },
-        h('div', { class: 'titulo' }, h('small', null, 'CENTRO EXPERIMENTAL SINÚ · CES-07'), h('h1', null, 'SINÚ QUEST'), h('p', null, 'El misterio de los siete registros')),
-        aviso ? h('p', { class: 'h2d-aviso' }, '⚠ ', aviso) : null,
-        h('div', { class: 'menu-lista' },
-          hay ? btn('▶ Continuar', () => jugar(true), 'btn menu-b pri', !listo, 'Retomar la investigación guardada') : btn('▶ Iniciar', () => jugar(false), 'btn menu-b pri', !listo, 'Aventura 3D · comienza la investigación'),
-          hay ? btn('Nueva investigación', nueva, 'btn menu-b ter', !listo) : null,
-          btn('◫ Modo 2D', () => { this.fsEntrar(false); this.cerrarMenu(a.modo2d); }, 'btn menu-b', false, 'Terminal científica · sin 3D ni WebGL · mismo progreso'),
-          h('div', { class: 'menu-fila' }, btn('📚 Contenidos', () => this.contenidos()), btn('⚙ Configuración', () => this.config()), btn('ℹ Créditos', () => this.creditos()), this.pantallaCompletaDisponible ? btn('⛶ Pantalla completa', () => this.pantallaCompleta()) : null)),
-        h('small', { class: 'pie-menu' }, `Datos simulados con fines educativos. Funciona sin conexión. Guardado: ${this.estado.store.status === 'persistente' ? 'persistente en este navegador' : 'solo esta sesión (usa «Datos» → «Exportar respaldo»)'}.`)));
+  menuPrincipal(listo: boolean, aviso = ''): void { window.clearTimeout(this.menuT); construirMenu(this, listo, aviso); this.vigilarCapas(); }
+  private menuT = 0; private vigia = false;
+  /** Al abrir cualquier panel sobre el menú, este se atenúa con suavidad (transición entre pantallas). */
+  private vigilarCapas(): void {
+    if (this.vigia) return; this.vigia = true;
+    new MutationObserver(() => { this.els.menu!.classList.toggle('atras', this.capas.childElementCount > 0); }).observe(this.capas, { childList: true });
   }
+  mostrarOmitirPrologo(v: boolean): void { this.els.omitirPro!.hidden = !v; }
 
   /** «Contenidos»: Centro de conocimiento del CES-07 (portada, biblioteca, lecciones, vídeos, lecturas, simuladores, glosario…). Pausa el 3D mientras está abierto. */
   contenidos(): void {
@@ -201,9 +202,9 @@ export class UI {
     } catch { /* sin pantalla completa */ }
   }
   get pantallaCompletaDisponible(): boolean { const d = document as Document & { webkitFullscreenEnabled?: boolean }; return !!(d.fullscreenEnabled || d.webkitFullscreenEnabled); }
-  cerrarMenu(f?: () => void): void { this.els.menu!.hidden = true; f?.(); }
+  cerrarMenu(f?: () => void): void { const m = this.els.menu!; m.classList.add('sale'); window.clearTimeout(this.menuT); this.menuT = window.setTimeout(() => { m.hidden = true; m.classList.remove('sale'); }, 380); f?.(); }
 
-  creditos(): void { this.panel('Créditos', `<div class="documento">${CREDITOS.map((c) => `<p>${esc(c)}</p>`).join('')}</div>`); }
+  creditos(): void { abrirCreditos(this); }
 
   config(): void {
     const aj = this.estado.p.ajustes, a = this.a, cont = h('div', { class: 'config' });
@@ -224,6 +225,8 @@ export class UI {
       const ajustarG = (f: () => void) => { f(); cambiar(); };
       const add = (...xs: Array<Node | string | null>) => cont.append(...xs.filter((x): x is Node | string => x !== null));
       add(h('h3', null, 'Gráficos'),
+        sel('Fondo del menú principal', aj.fondoMenu ?? 'auto', [['auto', 'Automático (3D si el dispositivo lo permite)'], ['3d', 'Escena 3D'], ['simple', 'Simplificado (sin 3D)']], (v) => { aj.fondoMenu = v as 'auto' | '3d' | 'simple'; cambiar(); }),
+        h('p', { class: 'nota' }, 'El cambio de fondo se aplica la próxima vez que abras el juego.'),
         sel('Perfil gráfico (se aplica al instante, sin reiniciar la partida)', aj.calidad, (['baja', 'media', 'alta'] as Calidad[]).map((c) => [c, PERFILES[c].etiqueta]), (v) => { aj.calidad = v as Calidad; aj.grafico = grafico(v as Calidad); cambiar(); pintar(); }),
         h('p', { class: 'nota' }, pf.desc, aj.calidad === 'alta' ? ' El modo Alto nunca se activa solo en Android.' : ''),
         h('details', { class: 'avanzado' }, h('summary', null, 'Ajustes gráficos individuales'),
@@ -232,8 +235,10 @@ export class UI {
           sel('Sombras', g.sombras, [['off', 'Desactivadas'], ['baja', 'Simplificadas'], ['alta', 'Alta calidad']], (v) => ajustarG(() => { aj.grafico = { ...g, sombras: v as 'off' | 'baja' | 'alta' }; })),
           sel('Efectos ambientales', String(g.efectos), [['0', 'Mínimos'], ['1', 'Moderados'], ['2', 'Completos']], (v) => ajustarG(() => { aj.grafico = { ...g, efectos: Number(v) as 0 | 1 | 2 }; })),
           sel('Calidad de iluminación', String(g.luces), [['0', 'Simplificada (2 luces)'], ['1', 'Media (4 luces)'], ['2', 'Alta (6 luces)']], (v) => ajustarG(() => { aj.grafico = { ...g, luces: Number(v) as 0 | 1 | 2 }; }))),
-        h('h3', null, 'Controles'), sel('Modo de control', aj.controles ?? 'auto', [['auto', 'Automático: detecta si usas teclado o pantalla táctil'], ['teclado', 'Teclado y ratón: oculta joystick y botones táctiles'], ['tactil', 'Táctil: joystick y botones en pantalla']], (v) => { aj.controles = v as 'auto' | 'teclado' | 'tactil'; cambiar(); this.toast(v === 'teclado' ? 'Controles de teclado y ratón (el joystick queda oculto).' : v === 'tactil' ? 'Controles táctiles.' : 'Detección automática de controles.', 3200); }),
-        check('zurdo', 'Controles para zurdos', 'Intercambia el lado del joystick y de los botones.'), check('vibracion', 'Vibración al tocar botones'), rango('sensCamara', 'Sensibilidad de cámara', 0.4, 2.2), rango('sensJoystick', 'Sensibilidad del joystick', 0.5, 1.5), rango('tamBotones', 'Tamaño de los botones táctiles', 0.8, 1.5),
+        h('h3', null, 'Controles'),
+        sel('Método de entrada', aj.controles ?? 'auto', [['auto', 'Automático (según el dispositivo y cómo lo uses)'], ['teclado', 'Teclado y ratón'], ['tactil', 'Táctil']], (v) => { aj.controles = v as 'auto' | 'teclado' | 'tactil'; cambiar(); }),
+        h('p', { class: 'nota' }, 'En automático, los controles táctiles aparecen al tocar la pantalla y se ocultan al usar el teclado o el ratón. Pausa, ayuda, pantalla completa y cambio de cámara siempre están disponibles.'),
+        check('omitirPrologo', 'Omitir el prólogo en las partidas nuevas', 'El viaje en todoterreno hacia el CES-07 no se reproduce; la historia empieza en el portón.'), check('zurdo', 'Controles para zurdos', 'Intercambia el lado del joystick y de los botones.'), check('vibracion', 'Vibración al tocar botones'), rango('sensCamara', 'Sensibilidad de cámara', 0.4, 2.2), rango('sensJoystick', 'Sensibilidad del joystick', 0.5, 1.5), rango('tamBotones', 'Tamaño de los botones táctiles', 0.8, 1.5),
         sel('Teclado para escribir respuestas', aj.teclado ?? 'auto', [['auto', 'Automático: teclados propios en pantallas táctiles'], ['siempre', 'Siempre usar los teclados propios'], ['nativo', 'Teclado del sistema (accesibilidad)']], (v) => { aj.teclado = v as 'auto' | 'siempre' | 'nativo'; cambiar(); }),
         h('h3', null, 'Audio, voces y accesibilidad'), rango('volumen', 'Volumen general', 0, 1), check('musica', 'Música ambiental'), check('efectos', 'Efectos de sonido'), check('subtitulos', 'Subtítulos del asistente y de los avisos', 'Los subtítulos de las cinemáticas siempre se muestran.'),
         h('div', { class: 'canales' }, canalFila('narrador', 'Narrador'), canalFila('asistente', 'Asistente de voz'), canalFila('musica', 'Música'), canalFila('ambiente', 'Sonidos ambientales'), canalFila('efectos', 'Efectos de interacción'), canalFila('maquinaria', 'Maquinaria')),

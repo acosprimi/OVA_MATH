@@ -80,15 +80,10 @@ body.tactil #sub{bottom:calc(8px + var(--sai-b));font-size:.92em}
 .tag.reg{background:var(--ambar);color:#0b1f26}.tag.est{background:transparent;color:var(--turq2);border:1px solid var(--turq2)}
 /* ---------- menú ---------- */
 #menu{position:fixed;inset:0;display:grid;place-items:center;background:radial-gradient(ellipse at 50% 40%,rgba(7,22,27,.25),rgba(7,22,27,.86));padding:12px;overflow:auto;z-index:20}
-.menu-cont{width:min(92vw,480px);display:flex;flex-direction:column;gap:14px;align-items:center;text-align:center;position:relative;z-index:1;animation:menuIn .55s ease}
-@keyframes menuIn{from{opacity:0;transform:translateY(10px)}to{opacity:1;transform:none}}
-/* Viñeta cinematográfica sobre el mundo 3D: oscurece bordes sin tapar el título ni los botones */
-body.mundo3d #menu::after{content:'';position:absolute;inset:0;pointer-events:none;z-index:0;background:radial-gradient(ellipse at 50% 42%,transparent 46%,rgba(4,10,13,.62) 100%)}
+.menu-cont{width:min(92vw,480px);display:flex;flex-direction:column;gap:14px;align-items:center;text-align:center}
 .titulo small{letter-spacing:.3em;color:var(--turq2);font-size:.72em}
 .titulo h1{margin:4px 0 0;font-size:clamp(34px,8vw,64px);letter-spacing:.14em;text-shadow:0 0 24px #2ab7bd88;line-height:1}
-.titulo::after{content:'';display:block;height:2px;margin:10px auto 0;width:min(64%,300px);background:linear-gradient(90deg,transparent,var(--ambar),transparent)}
-.titulo p{margin:6px 0 0;color:var(--ambar);font-size:1.05em;letter-spacing:.06em}
-@media (hover:hover){.btn.menu-b{transition:border-color .18s,background .18s,transform .12s}.btn.menu-b:hover{border-color:var(--turq2)}.btn.menu-b.pri:hover{background:var(--turq);border-color:var(--ambar)}}
+.titulo p{margin:4px 0 0;color:var(--ambar);font-size:1.05em;letter-spacing:.06em}
 .menu-lista{display:flex;flex-direction:column;gap:9px;width:100%}
 .btn{border:1px solid rgba(185,198,193,.45);background:rgba(40,52,58,.92);color:var(--blanco);border-radius:12px;padding:11px 18px;font-weight:600;min-height:calc(46px*var(--btn))}
 .btn.pri{background:var(--turq);border-color:var(--turq2)}

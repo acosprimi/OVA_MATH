@@ -1,0 +1,157 @@
+/* =====================================================================================================
+   Sinú Quest · identidad visual final: científica, misteriosa y tecnológica.
+   Carga DESPUÉS de style.css y centro.css: unifica radios, tipografías, bordes, animaciones y estados de entrada.
+   ===================================================================================================== */
+:root{--mono:ui-monospace,"SF Mono",Menlo,Consolas,monospace;--serif:Georgia,"Times New Roman",serif;--lin:rgba(185,198,193,.26);--r:6px;--ease:cubic-bezier(.2,.8,.2,1)}
+
+/* ---------- coherencia general: menos redondeo, menos brillo, bordes finos ---------- */
+.btn{border-radius:var(--r);letter-spacing:.015em}
+.btn.pri{background:var(--turq);border-color:var(--turq2)}
+.ib{border-radius:8px}
+.caja,#r-top,#zona-etq,#prompt,#toast,.rq-op,#r-quiz{border-radius:8px}
+#zona-etq{font-family:var(--mono);letter-spacing:.14em;text-transform:uppercase;font-size:.74em}
+#prompt{border-width:1px;border-color:var(--ambar);font-family:var(--mono);letter-spacing:.04em;font-size:.86em;text-transform:uppercase}
+#obj small{font-family:var(--mono)}
+.panel{border-radius:10px;background:#0f2f36;box-shadow:0 14px 48px #000a}
+.cab{border-bottom:1px solid var(--lin)}
+.cab h2{font:600 .92em/1.3 var(--mono);letter-spacing:.1em;text-transform:uppercase}
+.cerrar{border-radius:var(--r)}
+.opcion,.chip,.tarjeta,.ranura,.datos-ref,.plot,.fb,.lectura,.candado{border-radius:8px}
+.progreso i{background:var(--ambar)}
+.panel,.capa{animation-fill-mode:both}
+.capa{animation:capaIn .26s ease}
+.panel{animation:panelIn .34s var(--ease)}
+@keyframes capaIn{from{opacity:0}to{opacity:1}}
+@keyframes panelIn{from{opacity:0;transform:translateY(14px) scale(.985)}to{opacity:1;transform:none}}
+.config h3,.informe h3{font-family:var(--mono);letter-spacing:.14em}
+#fundido{transition:opacity .6s ease}
+
+/* ---------- pausa: lista sobria, sin tarjetas ---------- */
+.panel.pausa .menu-lista{gap:0}
+.panel.pausa .btn.menu-b{flex-direction:row;justify-content:flex-start;gap:12px;background:transparent;border:0;border-bottom:1px solid var(--lin);border-radius:0;text-transform:uppercase;letter-spacing:.09em;font-size:.84em;font-weight:500;padding:11px 8px;min-height:44px}
+.panel.pausa .btn.menu-b:hover{background:rgba(229,168,75,.1);filter:none;color:#fff}
+
+/* ---------- carga ---------- */
+#carga{background:#050f13}
+.logo{font:700 2.2em var(--mono);letter-spacing:.34em;color:var(--blanco);text-shadow:none}
+.carga-cont p{font:italic 400 1em var(--serif);color:var(--gris)}
+.carga-cont .progreso{height:2px;background:var(--lin)}
+#carga-txt{font-family:var(--mono);letter-spacing:.14em;color:var(--turq2);text-transform:uppercase;font-size:.7em}
+
+/* ---------- indicaciones según el método de entrada ---------- */
+.solo-tactil{display:none}
+body.tactil .solo-tactil{display:flex}
+.solo-teclado{display:flex}
+body.tactil .solo-teclado{display:none}
+body:not(.tactil) #r-manual{display:none!important}
+#r-hint{position:absolute;right:calc(14px + var(--sai-r));bottom:calc(14px + var(--sai-b));gap:10px;align-items:center;padding:6px 12px;border-radius:8px;background:rgba(8,26,32,.7);border:1px solid var(--lin);font-size:.78em;color:var(--gris);pointer-events:none}
+#r-hint b,#d-teclas b{border:1px solid var(--gris);border-radius:4px;padding:0 6px;margin-right:3px;color:var(--ambar);font:600 .95em var(--mono)}
+
+/* ---------- HUD de conducción (prólogo): teclas en PC, mandos solo en táctil ---------- */
+#drive-hud{position:absolute;inset:0;display:none;pointer-events:none}
+body[data-modo=conducir] #drive-hud{display:block}
+#d-vel-caja{position:absolute;left:50%;bottom:calc(14px + var(--sai-b));transform:translateX(-50%);display:flex;align-items:baseline;gap:8px;padding:6px 18px;background:rgba(8,26,32,.72);border:1px solid var(--lin);border-radius:8px;font-family:var(--mono)}
+#d-vel{font-size:1.9em;font-weight:600;min-width:2.2ch;text-align:right}
+#d-vel-caja small{color:var(--gris);letter-spacing:.16em;font-size:.7em}
+#d-teclas{position:absolute;left:50%;bottom:calc(68px + var(--sai-b));transform:translateX(-50%);gap:16px;flex-wrap:wrap;justify-content:center;max-width:92vw;font-size:.76em;color:var(--gris);background:rgba(8,26,32,.55);padding:6px 14px;border-radius:8px}
+#d-acc{position:absolute;right:calc(12px + var(--sai-r));top:calc(70px + var(--sai-t));flex-direction:column;gap:8px}
+#d-acc .btn{min-height:40px;padding:6px 12px;font-size:.8em}
+#d-touch{position:absolute;inset:0;pointer-events:none}
+#d-touch .d-izq{position:absolute;left:calc(22px + var(--sai-l));bottom:calc(24px + var(--sai-b));display:flex;gap:14px}
+#d-touch .d-der{position:absolute;right:calc(22px + var(--sai-r));bottom:calc(24px + var(--sai-b));display:flex;gap:12px;align-items:flex-end}
+#d-touch .ab{width:calc(70px*var(--btn));height:calc(70px*var(--btn))}
+#d-touch .ab.peq{width:calc(46px*var(--btn));height:calc(46px*var(--btn));align-self:flex-start}
+#d-touch #d-acel{width:calc(88px*var(--btn));height:calc(88px*var(--btn));background:rgba(229,168,75,.92);color:#0b1f26;grid-area:auto}
+#d-touch #d-freno{background:rgba(208,74,60,.9);color:#fff}
+body.zurdo #d-touch .d-izq{left:auto;right:calc(22px + var(--sai-r))}
+body.zurdo #d-touch .d-der{right:auto;left:calc(22px + var(--sai-l));flex-direction:row-reverse}
+body[data-modo=conducir] #prompt{bottom:calc(112px + var(--sai-b))}
+body.tactil[data-modo=conducir] #prompt{bottom:auto;top:calc(76px + var(--sai-t))}
+@media (max-height:480px){#d-teclas{display:none!important}#d-touch .ab{width:calc(58px*var(--btn));height:calc(58px*var(--btn))}#d-touch #d-acel{width:calc(72px*var(--btn));height:calc(72px*var(--btn))}}
+/* Omitir prólogo: discreto, centrado arriba (sobre la banda negra durante las cinemáticas) */
+#omitir-prologo{position:absolute;left:50%;top:calc(8px + var(--sai-t));transform:translateX(-50%);z-index:30;min-height:34px;padding:5px 12px;font-size:.76em;opacity:.8}
+#omitir-prologo:hover{opacity:1}
+/* La interfaz de exploración a pie se oculta mientras se conduce y viceversa */
+body[data-modo=conducir] #tactil{display:none!important}
+body:not([data-modo=conducir]) #drive-hud{display:none}
+
+/* ---------- Menú principal ---------- */
+#menu{position:fixed;inset:0;display:block;background:transparent;padding:0;overflow:hidden;z-index:20;transition:opacity .38s ease,transform .38s ease}
+body:not(.mundo3d) #menu{background:#06141a}
+#menu.sale{opacity:0;transform:scale(1.02);pointer-events:none}
+#menu .mf-simple{position:absolute;inset:0;z-index:0}
+.mf-simple svg{width:100%;height:100%;display:block}
+#menu .mf-simple{transition:opacity 1.4s ease}
+body.mundo3d #menu .mf-simple{opacity:0;pointer-events:none}
+.mp-velo{position:absolute;inset:0;pointer-events:none;background:linear-gradient(90deg,rgba(4,12,16,.9) 0%,rgba(4,12,16,.62) 36%,rgba(4,12,16,.08) 72%),linear-gradient(0deg,rgba(4,12,16,.6),transparent 34%)}
+.riel{animation:dash 7s linear infinite}
+@keyframes dash{to{stroke-dashoffset:-80}}
+.gear{transform-box:fill-box;transform-origin:center;animation:giro 44s linear infinite}
+.gear.g2{animation-duration:30s;animation-direction:reverse}
+@keyframes giro{to{transform:rotate(360deg)}}
+.vt{opacity:.7;animation:parp 4s ease-in-out infinite}
+@keyframes parp{50%{opacity:.22}}
+.mota{animation:deriva 18s linear infinite;opacity:0}
+@keyframes deriva{0%{transform:translateY(0);opacity:0}15%{opacity:.8}100%{transform:translateY(-130px);opacity:0}}
+.mp-cont{position:absolute;z-index:1;left:max(6vw,calc(26px + var(--sai-l)));top:50%;transform:translateY(-50%);width:min(520px,88vw);display:flex;flex-direction:column;gap:26px;animation:mpIn 1s var(--ease) both;transition:opacity .35s,filter .35s,transform .35s}
+@keyframes mpIn{from{opacity:0;transform:translateY(calc(-50% + 22px))}to{opacity:1;transform:translateY(-50%)}}
+#menu.atras .mp-cont{opacity:.16;filter:blur(3px);transform:translateY(-50%) scale(.985);pointer-events:none}
+.mp-marca{display:flex;align-items:center;gap:10px;font:600 10.5px/1 var(--mono);letter-spacing:.32em;color:var(--turq2)}
+.mp-emb{display:inline-flex;width:20px;height:20px;animation:giro 30s linear infinite}.mp-emb svg{width:100%;height:100%}
+.mp-titulo h1{margin:16px 0 0;display:flex;flex-wrap:wrap;align-items:baseline;column-gap:.3em;font-weight:200;font-size:clamp(46px,8.4vw,108px);letter-spacing:.16em;line-height:.96;text-shadow:0 2px 30px rgba(0,0,0,.6)}
+.mp-titulo h1 .a{color:#f0f0e8}.mp-titulo h1 .b{font-weight:700;color:var(--ambar);letter-spacing:.1em}
+.mp-regla{display:block;width:88px;height:2px;background:var(--ambar);margin:20px 0 14px;transform-origin:left;animation:regla 1.1s .45s var(--ease) both}
+@keyframes regla{from{transform:scaleX(0)}to{transform:scaleX(1)}}
+.mp-titulo p{margin:0;font:italic 400 clamp(15px,1.7vw,21px)/1.3 var(--serif);color:#dcd6c4;letter-spacing:.03em}
+.mp-nav{display:flex;flex-direction:column;gap:16px}
+.mp-prim{display:flex;flex-direction:column;gap:2px}
+.mp-it{position:relative;display:flex;align-items:center;gap:14px;width:100%;padding:10px 14px 10px 16px;background:transparent;border:0;border-left:2px solid transparent;border-radius:0;color:#d6dcd6;text-align:left;font:500 14px/1.2 system-ui,sans-serif;letter-spacing:.1em;text-transform:uppercase;cursor:pointer;transition:transform .25s var(--ease),background .25s,border-color .25s,color .25s}
+.mp-it .ico{width:17px;height:17px;opacity:.8;margin:0}
+.mp-it small{margin-left:auto;font:400 11px var(--mono);letter-spacing:.06em;text-transform:none;color:var(--gris);opacity:.85}
+.mp-it:hover:not(:disabled),.mp-it:focus-visible{background:linear-gradient(90deg,rgba(229,168,75,.16),rgba(229,168,75,0));border-left-color:var(--ambar);color:#fff;transform:translateX(6px);outline:none}
+.mp-it:focus-visible{outline:1px solid rgba(229,168,75,.6);outline-offset:-1px}
+.mp-it.pri{font-size:19px;font-weight:600;padding:12px 16px;letter-spacing:.16em;color:#f0f0e8}
+.mp-it.pri .ico{width:21px;height:21px;color:var(--ambar);opacity:1}
+.mp-it.pri small{font-size:11px}
+.mp-sec{display:grid;grid-template-columns:1fr;border-top:1px solid var(--lin);padding-top:10px}
+.mp-sec .mp-it{font-size:12px;padding:8px 14px 8px 16px;color:#b9c6c1}
+.mp-util{position:absolute;z-index:2;right:calc(18px + var(--sai-r));top:calc(16px + var(--sai-t));display:flex;gap:8px}
+.mp-ib{width:40px;height:40px;border-radius:var(--r);border:1px solid var(--lin);background:rgba(6,20,26,.55);color:#d6dcd6;display:grid;place-items:center;padding:0;transition:border-color .2s,color .2s}
+.mp-ib:hover{border-color:var(--ambar);color:var(--ambar)}
+.mp-ib svg{width:19px;height:19px}
+.h2d-aviso{border-radius:6px;margin:0}
+@media (orientation:portrait){
+  .mp-cont{left:50%;top:auto;bottom:calc(4vh + var(--sai-b));transform:translateX(-50%);align-items:stretch;text-align:left;width:min(92vw,460px);gap:18px;animation:mpInV 1s var(--ease) both}
+  @keyframes mpInV{from{opacity:0;transform:translate(-50%,22px)}to{opacity:1;transform:translate(-50%,0)}}
+  #menu.atras .mp-cont{transform:translateX(-50%) scale(.985)}
+  .mp-titulo h1{font-size:clamp(40px,13vw,72px);letter-spacing:.12em}
+  .mp-velo{background:linear-gradient(0deg,rgba(4,12,16,.92) 0%,rgba(4,12,16,.5) 55%,rgba(4,12,16,.1) 100%)}
+}
+@media (max-height:520px) and (orientation:landscape){
+  .mp-cont{gap:12px;width:min(560px,92vw)}
+  .mp-titulo h1{font-size:clamp(34px,11vh,60px);margin-top:8px}.mp-regla{margin:10px 0 8px}
+  .mp-it{padding:6px 12px}.mp-it.pri{font-size:16px;padding:8px 12px}
+  .mp-sec{grid-template-columns:1fr 1fr;column-gap:10px;padding-top:6px}.mp-sec .mp-it{padding:6px 10px}
+  .mp-nav{gap:8px}
+}
+@media (max-height:360px) and (orientation:landscape){.mp-marca{display:none}.mp-titulo p{font-size:13px}}
+
+/* ---------- Créditos ---------- */
+.panel.creditos{width:min(640px,100%)}
+.cr{display:flex;flex-direction:column;gap:20px;padding:4px 2px}
+.cr-hero{text-align:center;padding:22px 8px 20px;border-bottom:1px solid var(--lin)}
+.cr-emb{display:inline-flex;width:34px;height:34px;color:var(--ambar);animation:giro 26s linear infinite}.cr-emb svg{width:100%;height:100%}
+.cr-et{display:block;margin-top:18px;font:600 10.5px var(--mono);letter-spacing:.34em;color:var(--turq2);animation:fadeUp .8s both}
+.cr-nombre{margin:8px 0 0;font:300 clamp(24px,5.4vw,40px)/1.15 system-ui,sans-serif;letter-spacing:.14em;text-transform:uppercase;color:#f0f0e8;animation:fadeUp .9s both}
+.cr-regla{display:block;width:60px;height:2px;background:var(--ambar);margin:18px auto 0}
+.cr-proy{margin:6px 0 0;font:italic 400 1.2em var(--serif);color:#e6dfca;animation:fadeUp .9s both}
+.cr-sub{margin:10px auto 0;max-width:34em;color:var(--gris);font-size:.86em;animation:fadeUp .9s both}
+.cr-bloque h4{margin:0;font:600 11px var(--mono);letter-spacing:.3em;text-transform:uppercase;color:var(--ambar)}
+.cr-bloque p{margin:8px 0 0;color:#cfd8d3;font-size:.88em;line-height:1.5}
+.cr-bloque ul{list-style:none;padding:0;margin:8px 0 0}
+.cr-bloque li{padding:5px 0 5px 14px;border-left:1px solid var(--lin);color:#cfd8d3;font-size:.88em;animation:fadeUp .7s both}
+@keyframes fadeUp{from{opacity:0;transform:translateY(10px)}to{opacity:1;transform:none}}
+
+/* ---------- transiciones y ajustes finales ---------- */
+#carga{animation:capaIn .45s ease}
+body[data-modo=conducir] #b-mapa,body[data-modo=conducir] #b-bit,body[data-modo=conducir] #b-nodo{display:none}

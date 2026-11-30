@@ -8,7 +8,9 @@ import { DOCUMENTOS } from '../narrative/Historia';
  */
 export interface DefPrueba { id: string; nombre: string; capitulo: number; objetivoId?: string; escena?: string; pos?: [number, number, number, number] }
 export const PRUEBAS: DefPrueba[] = [
-  { id: 'prologo', nombre: 'Prólogo', capitulo: 0, escena: 'intro' },
+  { id: 'prologo', nombre: 'Prólogo · viaje hacia el CES-07 (con cinemática)', capitulo: 0, escena: 'prologo' },
+  { id: 'vehiculo', nombre: 'Prólogo · probar el vehículo (conducción libre)', capitulo: 0 },
+  { id: 'llegada', nombre: 'Prólogo · tramo final y llegada al CES-07', capitulo: 0 },
   { id: 'atrio', nombre: 'Atrio central', capitulo: 0, pos: [0, 0, 17, Math.PI] },
   { id: 'cap1', nombre: 'Capítulo 1: Archivo', capitulo: 1, objetivoId: 'ar_term1' },
   { id: 'cap2', nombre: 'Capítulo 2: Laboratorio de calibración', capitulo: 2, objetivoId: 'lb_mesa' },
@@ -26,7 +28,7 @@ export function prepararPrueba(e: Estado, id: string): DefPrueba {
   const def = PRUEBAS.find((p) => p.id === id) ?? PRUEBAS[1]!;
   // Los ajustes del sandbox se conservan, pero como COPIA PROFUNDA: nada apunta a la partida real ni a AJUSTES_BASE.
   const aj = clonarProgreso(e.p).ajustes; e.p = nuevoProgreso(); e.p.ajustes = aj; e.p.iniciado = true;
-  if (def.id === 'prologo') return def;
+  if (def.id === 'prologo' || def.id === 'vehiculo' || def.id === 'llegada') return def;
   e.setFlag('intro'); for (const d of DOCS_HITO.inicio!) if (DOCUMENTOS[d]) e.documento(d);
   if (def.id === 'atrio') return def;
   e.setFlag('nodoIntro'); e.setFlag('diag'); for (const d of DOCS_HITO.diag!) if (DOCUMENTOS[d]) e.documento(d);

@@ -4,6 +4,8 @@ import type { Caja, Suelo } from './Plano';
 export class Colisiones {
   readonly abiertas = new Set<string>();
   readonly dinamicos = new Map<string, number>();
+  /** Prólogo: al sur del complejo (z ≥ z0) el terreno natural es caminable a nivel 0 aunque no haya losa definida. */
+  terreno: { z0: number } | null = null;
   private macizas: Caja[];
   constructor(readonly cajas: readonly Caja[], readonly suelos: readonly Suelo[]) {
     this.macizas = cajas.filter((c) => c.col);
@@ -24,6 +26,7 @@ export class Colisiones {
       }
       if (y <= yPies + paso && (best === null || y > best)) best = y;
     }
+    if (best === null && this.terreno && z >= this.terreno.z0 && yPies + paso >= 0) return 0;
     return best;
   }
 

@@ -172,10 +172,11 @@ export const PUERTAS: Record<string, { motivo: string; abre: (e: Estado) => bool
 export const PUERTA_DE: Record<string, string> = { puerta_porton: 'porton', puerta_ar: 'ar', puerta_lb: 'lb', puerta_ch: 'ch', puerta_mt: 'mt', puerta_hgi: 'hgi', puerta_hg: 'hg', puerta_hg2: 'hg', puerta_nc: 'nc' };
 
 export const CREDITOS = [
-  'Sinú Quest · El misterio de los siete registros',
-  'Objeto Virtual de Aprendizaje 3D · Interpretación y análisis de datos mediante gráficas (grado décimo)',
+  'Sinú Quest — El misterio de los siete registros',
   'Desarrollado por Acosprimi Polo Romero',
-  'Motor 3D: Three.js · Lenguaje: TypeScript · Compilación: Vite (HTML único autónomo)',
-  'Modelos, texturas, sonidos y música: generados por código para este proyecto (sin recursos de terceros)',
+  'Objeto Virtual de Aprendizaje 3D · Interpretación y análisis de datos mediante gráficas (grado décimo)',
+  'Motor 3D: Three.js (MIT) · Lenguaje: TypeScript · Compilación: Vite (HTML único autónomo)',
+  'Modelos, texturas, sonidos y música: generados por código para este proyecto',
+  'Recursos educativos externos: pertenecen a sus autores y plataformas; conservan su licencia original.',
   'Datos matemáticos: serie simulada con fines educativos. No representa mediciones reales del río Sinú ni permite pronósticos hidrológicos.',
 ];
