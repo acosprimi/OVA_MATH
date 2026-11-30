@@ -7,7 +7,7 @@ export class AudioFx {
   private master!: GainNode; private gAmb!: GainNode; private gMus!: GainNode; private gFx!: GainNode; private gLluvia!: GainNode; private gRiel!: GainNode;
   private buffer: AudioBuffer | null = null;
   estado: 'sin-activar' | 'activo' | 'no-disponible' = 'sin-activar';
-  musica = true; efectos = true;
+  musica = true; efectos = true; volumen = 0.8;
   private tMus = 0;
 
   async activar(): Promise<string> {
@@ -46,11 +46,14 @@ export class AudioFx {
   }
   private aplicar(): void {
     if (!this.ctx) return; const t = this.ctx.currentTime;
+    this.master.gain.setTargetAtTime(this.volumen, t, 0.05);
     this.gMus.gain.setTargetAtTime(this.musica ? 0.16 : 0, t, 0.3);
     this.gFx.gain.setTargetAtTime(this.efectos ? 0.5 : 0, t, 0.05);
     this.gAmb.gain.setTargetAtTime(this.efectos ? 0.18 : 0.05, t, 0.3);
   }
-  ajustes(musica: boolean, efectos: boolean): void { this.musica = musica; this.efectos = efectos; this.aplicar(); }
+  ajustes(musica: boolean, efectos: boolean, volumen = this.volumen): void { this.musica = musica; this.efectos = efectos; this.volumen = Math.max(0, Math.min(1, volumen)); this.aplicar(); }
+  /** Suspende o reanuda el contexto (pestaña oculta, bitácora, etc.) para ahorrar batería. */
+  suspender(v: boolean): void { if (!this.ctx) return; try { if (v && this.ctx.state === 'running') void this.ctx.suspend(); else if (!v && this.ctx.state === 'suspended' && this.estado === 'activo') void this.ctx.resume(); } catch { /* sin audio */ } }
   /** Zona actual: la lluvia se oye con fuerza en el exterior y amortiguada dentro. */
   setZona(z: string | null): void { if (!this.ctx) return; const v = z === 'exterior' ? 0.12 : z === 'vestibulo' ? 0.05 : z === 'atrio' ? 0.025 : 0; this.gLluvia.gain.setTargetAtTime(this.efectos ? v : 0, this.ctx.currentTime, 0.4); }
   rumble(vel: number): void { if (!this.ctx) return; this.gRiel.gain.setTargetAtTime(this.efectos ? Math.min(0.4, vel * 0.04) : 0, this.ctx.currentTime, 0.1); }

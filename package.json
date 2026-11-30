@@ -13,21 +13,27 @@
     "test": "tsx --test tests/*.test.ts",
     "build": "vite build",
     "verify:html": "node scripts/check-standalone.mjs dist/index.html",
-    "check": "npm run typecheck && npm test && npm run build && npm run verify:html",
+    "check": "npm run typecheck && npm test && npm run build && npm run verify:html && npm run entrega",
     "glb:test": "node scripts/make-test-glb.mjs",
     "verify:offline": "node scripts/offline-run.mjs dist/index.html",
     "verify:browser": "node scripts/verificar-navegador.mjs dist/index.html capturas",
     "test:track": "tsx --test tests/track.test.ts tests/coaster.test.ts",
     "test:world": "tsx --test tests/world.test.ts",
-    "test:pedagogy": "tsx --test tests/retos.test.ts",
-    "test:integration": "tsx --test tests/track.test.ts tests/world.test.ts tests/coaster.test.ts"
+    "test:pedagogy": "tsx --test tests/retos.test.ts tests/ui.test.ts",
+    "test:integration": "tsx --test tests/track.test.ts tests/world.test.ts tests/coaster.test.ts tests/navegador.test.ts",
+    "test:ui": "tsx --test tests/ui.test.ts",
+    "test:nav": "tsx --test tests/navegador.test.ts",
+    "entrega": "node -e \"require('fs').mkdirSync('Entrega',{recursive:true});require('fs').copyFileSync('dist/index.html','Entrega/SinuQuest.html');console.log('Entrega/SinuQuest.html listo')\""
   },
   "dependencies": {
     "three": "0.187.0"
   },
   "devDependencies": {
+    "@types/jsdom": "^30.0.0",
     "@types/node": "26.6.11",
     "@types/three": "0.187.0",
+    "jsdom": "^29.1.1",
+    "playwright": "^1.65.1",
     "tsx": "4.23.15",
     "typescript": "7.0.2",
     "vite": "8.4.0",

@@ -179,7 +179,8 @@ function crearClips(): THREE.AnimationClip[] {
   const marcha = (A: number, K: number, B: number, codo: number, lean: number, bob: number) => (u: number): Pose => {
     const f = u * TAU;
     return {
-      hipsY: -bob * Math.abs(cos(f)) + bob * 0.4,
+      // La pelvis baja cuando las piernas se abren (paso largo) y sube al apoyar vertical: los pies tocan el suelo sin hundirse ni flotar
+      hipsY: -bob * 0.93 * (1 - cos(A * Math.abs(sin(f)))),
       hips: [lean * 0.4, 0.12 * sin(f), 0.04 * cos(f)], spine: [lean * 0.6, -0.16 * sin(f), 0], chest: [lean * 0.4, -0.08 * sin(f), 0], head: [-lean * 0.8, 0, 0],
       ulegL: [-A * sin(f), 0, 0.02], ulegR: [A * sin(f), 0, -0.02],
       llegL: [K * Math.max(0, cos(f)) + 0.1, 0, 0], llegR: [K * Math.max(0, -cos(f)) + 0.1, 0, 0],
@@ -210,8 +211,8 @@ function crearClips(): THREE.AnimationClip[] {
       uarmL: [0.03 * sin(u * TAU), 0, 0.07], uarmR: [-0.03 * sin(u * TAU), 0, -0.07], farmL: [-0.18, 0, 0], farmR: [-0.18, 0, 0],
       llegL: [0.04, 0, 0], llegR: [0.04, 0, 0], hips: [0, 0.02 * sin(u * TAU * 0.5), 0],
     })),
-    gen('walk', 1.0, 20, marcha(0.5, 0.95, 0.45, 0.35, 0.05, 0.025)),
-    gen('run', 0.66, 20, marcha(0.95, 1.7, 0.95, 1.35, 0.22, 0.05)),
+    gen('walk', 1.0, 20, marcha(0.5, 0.95, 0.45, 0.35, 0.05, 0.8)),
+    gen('run', 0.66, 20, marcha(0.95, 1.7, 0.95, 1.35, 0.22, 0.5)),
     gen('jump', 0.7, 14, (u) => { const k = ss(Math.min(1, u * 1.6)); return { hipsY: 0.02 - 0.05 * k, spine: [0.1, 0, 0], uarmL: [-1.3 * k, 0, 0.35 * k], uarmR: [-1.3 * k, 0, -0.35 * k], farmL: [-0.35, 0, 0], farmR: [-0.35, 0, 0], ulegL: [-0.5 * k, 0, 0.04], ulegR: [0.1 * k, 0, -0.04], llegL: [0.9 * k, 0, 0], llegR: [0.25 * k, 0, 0], footL: [0.3 * k, 0, 0], footR: [0.4 * k, 0, 0] }; }, false),
     gen('fall', 0.8, 16, (u) => ({ hipsY: 0.0, spine: [0.05, 0, 0], uarmL: [-0.5 + 0.1 * sin(u * TAU), 0, 0.9], uarmR: [-0.5 - 0.1 * sin(u * TAU), 0, -0.9], farmL: [-0.4, 0, 0], farmR: [-0.4, 0, 0], ulegL: [-0.25, 0, 0.08], ulegR: [0.18, 0, -0.08], llegL: [0.5, 0, 0], llegR: [0.7, 0, 0] })),
     gen('land', 0.38, 10, (u) => { const k = sin(u * Math.PI); return { hipsY: -0.2 * k, spine: [0.3 * k, 0, 0], ulegL: [-0.7 * k, 0, 0.03], ulegR: [-0.7 * k, 0, -0.03], llegL: [1.3 * k, 0, 0], llegR: [1.3 * k, 0, 0], uarmL: [-0.4 * k, 0, 0.2], uarmR: [-0.4 * k, 0, -0.2], farmL: [-0.5 * k, 0, 0], farmR: [-0.5 * k, 0, 0] }; }, false),

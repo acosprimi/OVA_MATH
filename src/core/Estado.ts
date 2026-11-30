@@ -5,6 +5,10 @@ export interface Ajustes {
   calidad: 'baja' | 'media' | 'alta'; sensCamara: number; sensJoystick: number; tamBotones: number;
   musica: boolean; efectos: boolean; subtitulos: boolean; movReducido: boolean; contraste: boolean; textoGrande: boolean;
   nodoAyuda: boolean; camaraPrimeraPersona: boolean;
+  /** Línea guía hacia el objetivo actual (desactivable). */ guiaNavegacion: boolean;
+  /** Disposición de controles táctiles para zurdos (intercambia lados). */ zurdo: boolean;
+  /** Vibración háptica breve en botones (si el dispositivo la ofrece). */ vibracion: boolean;
+  /** Volumen general 0–1. */ volumen: number;
 }
 export interface RegPaso { intentos: number; ok: boolean; primero: boolean | null; pistas: number }
 export interface RegAct { pasos: Record<string, RegPaso>; completa: boolean; evidencias: Record<string, unknown>; t?: string }
@@ -16,7 +20,7 @@ export interface Progreso {
 
 export const AJUSTES_BASE: Ajustes = {
   calidad: 'media', sensCamara: 1, sensJoystick: 1, tamBotones: 1, musica: true, efectos: true, subtitulos: true,
-  movReducido: false, contraste: false, textoGrande: false, nodoAyuda: false, camaraPrimeraPersona: false,
+  movReducido: false, contraste: false, textoGrande: false, nodoAyuda: false, camaraPrimeraPersona: false, guiaNavegacion: true, zurdo: false, vibracion: true, volumen: 0.8,
 };
 
 /** Actividades de cada capítulo (Doc. 2 §4). */

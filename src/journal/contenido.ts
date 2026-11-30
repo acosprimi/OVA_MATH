@@ -10,7 +10,7 @@ export const SECCIONES: Array<{ id: string; titulo: string; icono: string }> = [
   { id: 'plano', titulo: 'Plano cartesiano y coordenadas', icono: '📐' }, { id: 'graficas', titulo: 'Construcción de gráficas', icono: '📈' },
   { id: 'variaciones', titulo: 'Variaciones positivas, negativas y nulas', icono: '↕️' }, { id: 'extremos', titulo: 'Máximos, mínimos y rango', icono: '⛰️' },
   { id: 'tasa', titulo: 'Tasa media de variación', icono: '⏱️' }, { id: 'argumentar', titulo: 'Interpretación y argumentación', icono: '🗣️' },
-  { id: 'ejemplos', titulo: 'Ejemplos resueltos', icono: '✏️' }, { id: 'glosario', titulo: 'Glosario y fórmulas', icono: '📚' },
+  { id: 'escalas', titulo: 'Escalas e interpolación', icono: '📈' }, { id: 'ejemplos', titulo: 'Ejemplos resueltos', icono: '✏️' }, { id: 'glosario', titulo: 'Glosario y fórmulas', icono: '📚' },
 ];
 
 const f = (n: number, d = 1) => formatear(n, d), fs = (n: number, d = 1) => formatear(n, d, true);
@@ -111,6 +111,39 @@ export function crearPaginas(ds: Dataset = DATASET_DISENO): PaginaBit[] {
     return `<p><b>Serie hipotética:</b> ${v.map((x) => f(x)).join(' · ')} m (lunes a jueves).</p>${g({ ds: d, valores: v, linea: true, yMin: 1, yMax: 2, paso: 0.5, titulo: 'Serie de práctica' })}
     <ul><li>Variaciones: ${rr.variaciones.map((x) => fs(x.delta)).join('; ')} m. Hay un tramo <b>nulo</b> (horizontal).</li><li>Máximo ${f(rr.maximo.nivel)} m (${rr.maximo.dia}); mínimo ${f(rr.minimo.nivel)} m. Rango ${f(rr.rango)} m.</li><li>Variación neta ${fs(rr.variacionNeta)} m y tasa media ${formatear(rr.tasaMedia, 2, true)} m/día, aunque <i>hubo cambios</i> en medio.</li></ul>`;
   })());
+
+
+  // ---------- Escalas, interpolación y procedimiento (ampliación) ----------
+  const varL = R[4]!.nivel - R[0]!.nivel;
+  add('escalas', 'La escala del eje cambia la impresión', `
+    <p>Una gráfica de líneas no solo muestra datos: también <b>comunica una impresión</b>. Esa impresión depende de la escala del eje vertical. Con los mismos siete registros se puede hacer parecer que el río casi no cambia… o que cambia mucho.</p>
+    <div class="formula">Proporción visual = variación ÷ (límite superior − límite inferior)</div>
+    ${g({ ds, linea: true, yMin: 0, yMax: 4, titulo: 'A · eje de 0 a 4 m (rango 4,0 m)' })}
+    ${g({ ds, linea: true, yMin: 2.2, yMax: 3.8, titulo: 'B · eje de 2,2 a 3,8 m (rango 1,6 m)' })}
+    <h4>Ejemplo resuelto</h4>
+    <p>Del lunes al viernes el nivel pasa de ${f(R[0]!.nivel)} m a ${f(R[4]!.nivel)} m: variación = ${f(R[4]!.nivel)} − ${f(R[0]!.nivel)} = <b>${fs(varL)} m</b>.</p>
+    <ul><li>En A: ${f(varL)} ÷ 4,0 = <b>${f((varL / 4) * 100)} %</b> de la altura.</li><li>En B: ${f(varL)} ÷ 1,6 = <b>${f((varL / 1.6) * 100)} %</b> de la altura.</li></ul>
+    <p>Los datos son idénticos; la gráfica B «exagera» visualmente. Por eso en una buena gráfica se indica siempre la escala y de dónde parte el eje. Puedes experimentarlo en el <b>Laboratorio de profundización</b> (Contenidos → Modo 2D).</p>`);
+  add('escalas', 'Estimar entre dos registros', `
+    <p>Entre dos registros no hay medición. Lo que se dibuja ahí es una <b>estimación</b> (interpolación). La más simple supone un cambio uniforme entre los dos datos:</p>
+    <div class="formula">Valor estimado = y₀ + (y₁ − y₀) · (t − t₀) ÷ (t₁ − t₀)</div>
+    <h4>Ejemplo resuelto: a mitad de camino entre ${R[1]!.dia} y ${R[2]!.dia}</h4>
+    <p>y₀ = ${f(R[1]!.nivel)} m, y₁ = ${f(R[2]!.nivel)} m, t = 1,5 (día 1 = ${R[1]!.dia}, día 2 = ${R[2]!.dia}).</p>
+    <p>Valor estimado = ${f(R[1]!.nivel)} + (${f(R[2]!.nivel)} − ${f(R[1]!.nivel)}) · 0,5 = ${f(R[1]!.nivel)} + ${f((R[2]!.nivel - R[1]!.nivel) * 0.5, 2)} = <b>${f((R[1]!.nivel + R[2]!.nivel) / 2, 2)} m</b>.</p>
+    ${g({ ds, curva: true, yMin: 2, yMax: 4, sonda: { t: 1.5, nivel: (R[1]!.nivel + R[2]!.nivel) / 2, registrado: false }, titulo: 'La sonda marca una estimación, no un registro' })}
+    <p>El riel del carrito usa una curva suave (PCHIP) que pasa exactamente por los siete registros y <b>no inventa máximos ni mínimos</b> entre ellos. Aun así, lo que hay entre aros ámbar sigue siendo una estimación.</p>
+    <div class="aviso"><b>Límite:</b> interpolar sirve para leer una tendencia; no permite afirmar qué ocurrió realmente entre dos registros.</div>`);
+  add('escalas', 'Procedimiento: leer una gráfica en cinco pasos', `
+    <ol class="pasos">
+      <li><b>Identifica las variables</b> y sus unidades (aquí: día, nivel en m).</li>
+      <li><b>Revisa la escala</b>: ¿dónde empieza el eje? ¿de cuánto en cuánto marca?</li>
+      <li><b>Ubica los puntos</b> y lee su coordenada (día; nivel).</li>
+      <li><b>Calcula variaciones</b> entre intervalos consecutivos: final − inicial. Signo (+), (−) o nula.</li>
+      <li><b>Argumenta</b> con datos: «El mayor aumento fue de ${r.mayorAumento.desde} a ${r.mayorAumento.hasta} (${fs(r.mayorAumento.delta)} m)».</li>
+    </ol>
+    <h4>Aplicación a la serie del CES-07</h4>
+    <p>Máximo ${f(r.maximo.nivel)} m (${r.maximo.dia}); mínimo ${f(r.minimo.nivel)} m (${r.minimo.dia}); rango ${f(r.rango)} m; variación neta ${fs(r.variacionNeta)} m.</p>
+    <p class="nota">Datos simulados con fines educativos; no son mediciones reales del río Sinú.</p>`);
 
   add('glosario', 'Glosario', `<dl class="glosario"><dt>Coordenada</dt><dd>Par (x, y) que ubica un punto.</dd><dt>Escala</dt><dd>Relación entre la distancia en el gráfico y el valor que representa.</dd><dt>Interpolación</dt><dd>Estimación de valores entre dos registros.</dd><dt>Máximo / mínimo</dt><dd>Mayor / menor valor de la serie.</dd><dt>Rango</dt><dd>Máximo − mínimo.</dd><dt>Registro</dt><dd>Valor medido y anotado.</dd><dt>Serie temporal</dt><dd>Valores ordenados en el tiempo.</dd><dt>Tasa media</dt><dd>Variación por unidad de tiempo, en promedio.</dd><dt>Variación</dt><dd>Valor final − valor inicial.</dd><dt>Variable dependiente / independiente</dt><dd>La que se mide / la que se fija o avanza sola.</dd></dl>`);
   add('glosario', 'Fórmulas', `

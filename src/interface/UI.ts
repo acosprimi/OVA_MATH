@@ -6,12 +6,13 @@ import { CREDITOS, DOCUMENTOS, PISTAS_TEXTO, PISTAS_TOTAL } from '../narrative/H
 import type { Plano } from '../world/Plano';
 import { h, $, esc } from './Dom';
 import { svgGrafica } from './Graficas';
+import { instalarIconos } from './Iconos';
 
 /** Interfaz: HUD, menús, mapa, configuración, datos, informe y documentos (Doc. 3). Integrada con el mundo, no una web convencional. */
 export interface AccionesUI {
   nueva: () => void; continuar: () => void; bitacora: (s?: string) => void; reanudar: () => void; volverMenu: () => void; aplicarAjustes: () => void;
   leerDoc: (id: string) => void; clic: () => void; importar: (json: string) => string | null; reiniciar: () => void; guardar: () => boolean;
-  nodoNivel: (n: number) => string; salirRide: () => void;
+  nodoNivel: (n: number) => string; salirRide: () => void; modo2d: () => void; guia: () => void; camara: () => void;
 }
 
 const NIVEL_ZONA: Record<string, number> = { exterior: 0, vestibulo: 0, atrio: 0, laboratorio: 0, hangar: 0, archivo: -1, camara: -1, mantenimiento: -1, nucleo: 1 };
@@ -31,16 +32,18 @@ export class UI {
     const e = this.els;
     e.joystick = h('div', { id: 'joystick', 'aria-label': 'Joystick de movimiento' }, h('div', { id: 'joystick-knob' }));
     e.zonaCamara = h('div', { id: 'zona-camara', 'aria-label': 'Área de cámara' });
-    e.btnInteractuar = b('b-inter', '✋', 'Interactuar', 'ab grande'); e.btnSaltar = b('b-salto', '⤒', 'Saltar', 'ab'); e.btnCorrer = b('b-correr', '»', 'Correr', 'ab');
+    e.btnInteractuar = b('b-inter', '✋', 'Interactuar', 'ab grande'); e.btnSaltar = b('b-salto', '⤒', 'Saltar', 'ab'); e.btnCorrer = b('b-correr', '⏩', 'Correr', 'ab');
     e.tactil = h('div', { id: 'tactil' }, e.joystick, e.zonaCamara, h('div', { id: 'acciones' }, e.btnCorrer, e.btnSaltar, e.btnInteractuar));
     e.objT = h('span', { id: 'obj-t' }); e.objZ = h('small', { id: 'obj-z' });
     e.prog = h('button', { id: 'b-prog', class: 'ib txt', type: 'button', 'aria-label': 'Registros recuperados', onclick: () => { a.clic(); this.informe(); } }, '🗂 0/7');
+    e.bGuia = b('b-guia', '⤳', 'Línea guía hacia el objetivo (G)'); e.bGuia.onclick = () => { a.clic(); a.guia(); };
+    e.bCam = b('b-camx', '🎥', 'Primera / tercera persona (V)'); e.bCam.onclick = () => { a.clic(); a.camara(); };
     e.bNodo = b('b-nodo', '🤖', 'NODO-7 (ayuda opcional)'); e.bNodo.style.display = 'none';
     e.zonaEtq = h('div', { id: 'zona-etq' });
     e.prompt = h('div', { id: 'prompt', hidden: true });
     e.hud = h('div', { id: 'hud', hidden: true },
       h('div', { id: 'obj', class: 'caja' }, h('small', null, 'OBJETIVO'), e.objT, e.objZ),
-      h('div', { id: 'der' }, e.prog, b('b-mapa', '🗺', 'Mapa (M)', 'ib'), b('b-bit', '📖', 'Bitácora (B)', 'ib'), e.bNodo, b('b-pausa', '⏸', 'Pausa (Esc)', 'ib')), e.zonaEtq, e.prompt);
+      h('div', { id: 'der' }, e.prog, e.bGuia, e.bCam, b('b-mapa', '🗺', 'Mapa (M)', 'ib'), b('b-bit', '📖', 'Bitácora (B)', 'ib'), e.bNodo, b('b-pausa', '⏸', 'Pausa (Esc)', 'ib')), e.zonaEtq, e.prompt);
     // HUD del recorrido
     e.rVel = h('b', { id: 'r-vel' }, '0,0 m/s'); e.rEstado = h('span', { id: 'r-estado' }); e.rGraf = h('div', { id: 'r-graf', 'aria-label': 'Gráfica compacta' }); e.rLect = h('div', { id: 'r-lect' });
     e.rPausa = b('r-pausa', '⏸', 'Pausar / reanudar', 'ib'); e.rCam = b('r-cam', '🎥', 'Cambiar cámara (C)', 'ib txt'); e.rRep = b('r-rep', '↺', 'Repetir recorrido', 'ib'); e.rSalir = b('r-salir', '⏏', 'Salir del carrito', 'ib');
@@ -59,6 +62,7 @@ export class UI {
     this.capas = h('div', { id: 'capas' });
     e.menu = h('div', { id: 'menu', hidden: true });
     e.carga = h('div', { id: 'carga' }, h('div', { class: 'carga-cont' }, h('div', { class: 'logo' }, 'CES-07'), h('p', null, 'Preparando el Centro Experimental Sinú…'), h('div', { class: 'progreso' }, h('i', { id: 'carga-barra' })), h('small', { id: 'carga-txt' }, 'Cargando atrio central')));
+    instalarIconos(this.root);
     this.root.append(e.hud, e.tactil, e.ride, e.sub, e.cine, e.fundido, this.capas, e.menu, e.orient, e.toast, e.carga);
     $('b-mapa').onclick = () => { a.clic(); this.mapa(); }; $('b-bit').onclick = () => { a.clic(); a.bitacora(); }; $('b-pausa').onclick = () => { a.clic(); this.pausa(); };
   }
@@ -82,7 +86,7 @@ export class UI {
   cargaProgreso(p: number, txt: string): void { ($('carga-barra') as HTMLElement).style.width = `${p * 100}%`; $('carga-txt').textContent = txt; }
   ocultarCarga(): void { this.els.carga!.classList.add('fuera'); setTimeout(() => this.els.carga!.remove(), 700); }
   aplicarAjustesVisuales(aj: Ajustes): void {
-    document.body.classList.toggle('contraste', aj.contraste); document.body.classList.toggle('texto-grande', aj.textoGrande); document.body.classList.toggle('mov-reducido', aj.movReducido);
+    document.body.classList.toggle('contraste', aj.contraste); document.body.classList.toggle('texto-grande', aj.textoGrande); document.body.classList.toggle('mov-reducido', aj.movReducido); document.body.classList.toggle('zurdo', aj.zurdo); this.els.bGuia!.classList.toggle('activo', aj.guiaNavegacion);
     document.documentElement.style.setProperty('--btn', String(aj.tamBotones));
     this.els.bNodo!.style.display = aj.nodoAyuda ? '' : 'none';
   }
@@ -109,17 +113,44 @@ export class UI {
     p = this.panel('Pausa', wrap, [], 'pausa'); p.el.parentElement?.querySelector('.btn.pri')?.addEventListener('click', () => a.reanudar());
   }
 
-  menuPrincipal(listo: boolean): void {
+  menuPrincipal(listo: boolean, aviso = ''): void {
     const m = this.els.menu!, a = this.a; m.hidden = false; m.innerHTML = '';
     const btn = (t: string, f: () => void, cls = 'btn menu-b', dis = false) => h('button', { class: cls, type: 'button', disabled: dis || null, onclick: () => { a.clic(); f(); } }, t);
-    m.append(h('div', { class: 'menu-cont' },
-      h('div', { class: 'titulo' }, h('small', null, 'CENTRO EXPERIMENTAL SINÚ · CES-07'), h('h1', null, 'SINÚ QUEST'), h('p', null, 'El misterio de los siete registros')),
-      h('div', { class: 'menu-lista' },
-        this.estado.hayProgreso ? btn(listo ? '▶ Continuar investigación' : 'Preparando zonas…', () => this.cerrarMenu(a.continuar), 'btn menu-b pri', !listo) : null,
-        btn(listo ? (this.estado.hayProgreso ? '✚ Nueva investigación' : '▶ Comenzar investigación') : 'Preparando zonas…', () => { if (this.estado.hayProgreso && !confirm('Se perderá el progreso guardado. ¿Empezar una nueva investigación?')) return; this.cerrarMenu(a.nueva); }, `btn menu-b ${this.estado.hayProgreso ? '' : 'pri'}`, !listo),
-        btn('📖 Bitácora', () => a.bitacora()), btn('⚙ Configuración', () => this.config()), btn('💾 Datos y respaldo', () => this.datos()), btn('ℹ Créditos', () => this.creditos())),
-      h('small', { class: 'pie-menu' }, `Datos simulados con fines educativos. Guardado: ${this.estado.store.status === 'persistente' ? 'persistente en este navegador' : 'solo esta sesión (usa «Exportar respaldo»)'}.`)));
+    const hay = this.estado.hayProgreso;
+    const nueva = () => { if (hay && !confirm('Se perderá el progreso guardado. ¿Empezar una nueva investigación?')) return; this.cerrarMenu(a.nueva); };
+    if (this.pantallaCompletaDisponible) m.append(
+      h('button', { class: 'ib menu-fs', type: 'button', 'aria-label': 'Pantalla completa', title: 'Pantalla completa', onclick: () => { a.clic(); this.pantallaCompleta(); } }, '⛶'));
+    m.append(
+      h('div', { class: 'menu-cont' },
+        h('div', { class: 'titulo' }, h('small', null, 'CENTRO EXPERIMENTAL SINÚ · CES-07'), h('h1', null, 'SINÚ QUEST'), h('p', null, 'El misterio de los siete registros')),
+        aviso ? h('p', { class: 'h2d-aviso' }, '⚠ ', aviso) : null,
+        h('div', { class: 'menu-lista' },
+          btn(!listo ? 'Preparando el centro…' : hay ? '▶ Continuar' : '▶ Iniciar', () => this.cerrarMenu(hay ? a.continuar : a.nueva), 'btn menu-b pri', !listo),
+          btn('📚 Contenidos', () => this.contenidos()), btn('⚙ Configuración', () => this.config()), btn('ℹ Créditos', () => this.creditos()),
+          hay && listo ? btn('Nueva investigación', nueva, 'btn menu-b ter') : null),
+        h('small', { class: 'pie-menu' }, `Datos simulados con fines educativos. Guardado: ${this.estado.store.status === 'persistente' ? 'persistente en este navegador' : 'solo esta sesión (usa «Datos» → «Exportar respaldo»)'}.`)));
   }
+
+  /** «Contenidos»: bitácora, actividades en 2D, documentos, informe y datos, sin entrar al mundo 3D. */
+  contenidos(): void {
+    const a = this.a; let p: { cerrar: () => void; el: HTMLElement };
+    const fila = (ico: string, t: string, d: string, f: () => void) => h('button', { class: 'btn menu-b fila-cont', type: 'button', onclick: () => { a.clic(); f(); } }, h('span', { class: 'fc-t' }, `${ico} ${t}`), h('small', null, d));
+    p = this.panel('Contenidos', h('div', { class: 'menu-lista' },
+      fila('📖', 'Bitácora', 'Libro interactivo: conceptos, fórmulas, ejemplos resueltos y gráficas.', () => a.bitacora()),
+      fila('▦', 'Modo 2D · actividades', 'Todas las actividades y la historia sin el mundo 3D (ideal en equipos modestos).', () => { p.cerrar(); a.modo2d(); }),
+      fila('📄', 'Documentos y pistas', 'Lo que has encontrado en la investigación.', () => this.documentos()),
+      fila('📊', 'Informe de desempeño', 'Resumen para ti y para tu docente.', () => this.informe()),
+      fila('💾', 'Datos y respaldo', 'Guardar, exportar, importar o reiniciar.', () => this.datos())));
+  }
+
+  pantallaCompleta(): void {
+    const d = document as Document & { webkitFullscreenElement?: Element; webkitExitFullscreen?: () => void }, r = document.documentElement as HTMLElement & { webkitRequestFullscreen?: () => Promise<void> };
+    try {
+      if (d.fullscreenElement || d.webkitFullscreenElement) { void (d.exitFullscreen?.() ?? d.webkitExitFullscreen?.()); }
+      else { const p = r.requestFullscreen?.() ?? r.webkitRequestFullscreen?.(); void p?.catch?.(() => this.toast('Tu navegador no permitió la pantalla completa.')); const o = screen.orientation as ScreenOrientation & { lock?: (t: string) => Promise<void> }; if (this.estado.p.ajustes.zurdo !== undefined) void o?.lock?.('landscape')?.catch(() => { /* no disponible */ }); }
+    } catch { this.toast('Pantalla completa no disponible en este navegador.'); }
+  }
+  get pantallaCompletaDisponible(): boolean { const d = document as Document & { webkitFullscreenEnabled?: boolean }; return !!(d.fullscreenEnabled || d.webkitFullscreenEnabled); }
   cerrarMenu(f?: () => void): void { this.els.menu!.hidden = true; f?.(); }
 
   creditos(): void { this.panel('Créditos', `<div class="documento">${CREDITOS.map((c) => `<p>${esc(c)}</p>`).join('')}</div>`); }
@@ -129,12 +160,12 @@ export class UI {
     const cont = h('div', { class: 'config' });
     const cambiar = () => { this.estado.guardar(); a.aplicarAjustes(); };
     const check = (k: keyof Ajustes, txt: string, ayuda = '') => h('label', { class: 'fila-cfg' }, h('input', { type: 'checkbox', checked: aj[k] ? true : null, onchange: (e: Event) => { (aj as unknown as Record<string, unknown>)[k] = (e.target as HTMLInputElement).checked; cambiar(); } }), h('span', null, txt, ayuda ? h('small', null, ayuda) : null));
-    const rango = (k: 'sensCamara' | 'sensJoystick' | 'tamBotones', txt: string, min: number, max: number) => { const o = h('output', null, aj[k].toFixed(1)); return h('label', { class: 'fila-cfg col' }, h('span', null, txt, ' ', o), h('input', { type: 'range', min, max, step: 0.1, value: aj[k], oninput: (e: Event) => { aj[k] = Number((e.target as HTMLInputElement).value); o.textContent = aj[k].toFixed(1); cambiar(); } })); };
-    const cal = h('select', { class: 'campo', 'aria-label': 'Calidad gráfica', onchange: (e: Event) => { aj.calidad = (e.target as HTMLSelectElement).value as Ajustes['calidad']; cambiar(); } }, ...(['baja', 'media', 'alta'] as const).map((q) => h('option', { value: q, selected: aj.calidad === q ? true : null }, q[0]!.toUpperCase() + q.slice(1))));
+    const rango = (k: 'sensCamara' | 'sensJoystick' | 'tamBotones' | 'volumen', txt: string, min: number, max: number) => { const o = h('output', null, aj[k].toFixed(1)); return h('label', { class: 'fila-cfg col' }, h('span', null, txt, ' ', o), h('input', { type: 'range', min, max, step: 0.1, value: aj[k], oninput: (e: Event) => { aj[k] = Number((e.target as HTMLInputElement).value); o.textContent = aj[k].toFixed(1); cambiar(); } })); };
+    const cal = h('select', { class: 'campo', 'aria-label': 'Calidad gráfica', onchange: (e: Event) => { aj.calidad = (e.target as HTMLSelectElement).value as Ajustes['calidad']; cambiar(); } }, ...(['baja', 'media', 'alta'] as const).map((q) => h('option', { value: q, selected: aj.calidad === q ? true : null }, q === 'baja' ? 'Optimizada (celulares)' : q === 'media' ? 'Equilibrada' : 'Alta')));
     cont.append(h('h3', null, 'Gráficos'), h('label', { class: 'fila-cfg col' }, h('span', null, 'Calidad (resolución de render, luces y lluvia)'), cal),
-      h('h3', null, 'Controles'), rango('sensCamara', 'Sensibilidad de cámara', 0.4, 2.2), rango('sensJoystick', 'Sensibilidad del joystick', 0.5, 1.5), rango('tamBotones', 'Tamaño de los botones táctiles', 0.8, 1.5),
-      h('h3', null, 'Audio y accesibilidad'), check('musica', 'Música ambiental'), check('efectos', 'Efectos de sonido'), check('subtitulos', 'Subtítulos'), check('movReducido', 'Reducir movimiento', 'Sin balanceo de cámara ni sacudidas; la bitácora cambia de página sin animación.'), check('contraste', 'Alto contraste'), check('textoGrande', 'Texto grande'),
-      h('h3', null, 'Asistente y recorrido'), check('nodoAyuda', 'Activar ayuda opcional de NODO-7', 'Silencioso: solo ofrece pistas en tres niveles cuando tú las pides.'), check('camaraPrimeraPersona', 'Iniciar el recorrido en primera persona'));
+      h('h3', null, 'Controles'), check('zurdo', 'Controles para zurdos', 'Intercambia el lado del joystick y de los botones.'), check('vibracion', 'Vibración al tocar botones'), rango('sensCamara', 'Sensibilidad de cámara', 0.4, 2.2), rango('sensJoystick', 'Sensibilidad del joystick', 0.5, 1.5), rango('tamBotones', 'Tamaño de los botones táctiles', 0.8, 1.5),
+      h('h3', null, 'Audio y accesibilidad'), rango('volumen', 'Volumen general', 0, 1), check('musica', 'Música ambiental'), check('efectos', 'Efectos de sonido'), check('subtitulos', 'Subtítulos'), check('movReducido', 'Reducir movimiento', 'Sin balanceo de cámara ni sacudidas; la bitácora cambia de página sin animación.'), check('contraste', 'Alto contraste'), check('textoGrande', 'Texto grande'),
+      h('h3', null, 'Navegación, asistente y recorrido'), check('guiaNavegacion', 'Línea guía hacia el objetivo', 'Muestra un camino luminoso en el suelo hacia el objetivo actual. Puedes activarla también con el botón de ruta del HUD o con G.'), check('nodoAyuda', 'Activar ayuda opcional de NODO-7', 'Silencioso: solo ofrece pistas en tres niveles cuando tú las pides.'), check('camaraPrimeraPersona', 'Iniciar el recorrido en primera persona'));
     this.panel('Configuración', cont);
   }
 

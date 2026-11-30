@@ -1,7 +1,7 @@
 # Sinú Quest · El misterio de los siete registros
 
 OVA 3D de aventura y misterio científico para grado décimo: interpretación, representación y análisis de datos mediante gráficas.
-Three.js + TypeScript + Vite · **un único HTML autónomo** (`dist/index.html`, ≈ 840 KiB) que funciona sin internet, sin servidor y sin carpetas adicionales.
+Three.js + TypeScript + Vite · **un único HTML autónomo** (`dist/index.html`, ≈ 900 KiB; copia lista para repartir en `Entrega/SinuQuest.html`) que funciona sin internet, sin servidor y sin carpetas adicionales.
 
 > Requisitos oficiales: [`Documentacion/`](Documentacion/) (no se modifica). Reglas de trabajo: `PaqueteIA/REGLAS_NO_NEGOCIABLES.md`.
 
@@ -11,19 +11,21 @@ Three.js + TypeScript + Vite · **un único HTML autónomo** (`dist/index.html`,
 3. Gira el teléfono a **horizontal** para explorar (la bitácora se puede leer en vertical).
 4. Si el navegador no conserva el progreso en `file://`, el menú **Datos y respaldo** permite **exportar/importar** un JSON.
 
-Controles táctiles automáticos: joystick (izq.), arrastre en la mitad derecha para la cámara, ✋ interactuar, ⤒ saltar, » correr. Teclado: WASD/flechas, ratón, Espacio, **E** interactuar, Shift correr, Esc pausa, M mapa, B bitácora, C cámara del carrito, H ayuda NODO-7.
+Controles táctiles automáticos: joystick con zona muerta y curva de respuesta (izq.), arrastre en la mitad derecha para la cámara (independiente del joystick), botones de interactuar, saltar y correr; en Configuración: sensibilidad, tamaño de botones, modo zurdo, volumen, movimiento reducido y calidad «Optimizada». Teclado: WASD/flechas, ratón, Espacio, **E** interactuar, Shift correr, Esc pausa, M mapa, B bitácora, **G** línea guía, **V** primera/tercera persona, C cámara del carrito, H ayuda NODO-7.
+
+**Modo 2D** (Menú → Contenidos → Modo 2D): consulta de la bitácora y todas las actividades de la investigación (diagnóstico, capítulos 1–6, verificación final, historial y un laboratorio opcional sobre escalas) sin crear el mundo 3D, con el mismo progreso. Si WebGL falla o la carga tarda, el juego ofrece este modo automáticamente.
 
 ## Para el desarrollador
 ```bash
 npm ci                 # versiones fijadas por package-lock.json
 npm run dev            # desarrollo (NO es la prueba del HTML local)
 npm run typecheck
-npm test               # 43 pruebas automáticas (matemáticas, riel, carrito, navegación, retos, guardado, verificador)
+npm test               # 51 pruebas automáticas (matemáticas, riel, frenado del carrito, navegación/línea guía, retos, guardado, interfaz y modo 2D con jsdom, verificador)
 npm run test:track | test:world | test:pedagogy | test:integration
 npm run build          # genera dist/index.html (vite-plugin-singlefile)
 npm run verify:html    # inspección estática: 0 referencias externas
-npm run check          # typecheck + tests + build + verify:html
-npm run verify:browser # opcional: Chromium con Playwright (npm i -D playwright), abre file://, recorre zonas, actividades y recorrido
+npm run check          # typecheck + tests + build + verify:html + entrega (copia a Entrega/SinuQuest.html)
+npm run verify:browser # Chromium con Playwright (requiere `npx playwright install chromium` y sus librerías del sistema): abre file://, comprueba menú, bitácora, caminar, línea guía, modo 2D, actividades y vista vertical
 ```
 
 ## Arquitectura (`src/`)

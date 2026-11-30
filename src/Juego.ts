@@ -15,7 +15,10 @@ import { RielMesh } from './coaster/RielMesh';
 import { DATASET_DISENO } from './coaster/Dataset';
 import { formatear } from './pedagogy/MathEngine';
 import { Bitacora } from './journal/Bitacora';
-import { UI } from './interface/UI';
+import { UI, type AccionesUI } from './interface/UI';
+import type { Hub2D } from './interface/Hub2D';
+import { Navegador } from './world/Navegador';
+import { LineaGuia } from './world/LineaGuia';
 import { svgGrafica } from './interface/Graficas';
 import { h } from './interface/Dom';
 import { abrirAsistente, type CtxAsistente } from './interface/Asistente';
@@ -26,10 +29,12 @@ type Modo = 'carga' | 'menu' | 'cine' | 'explorar' | 'panel' | 'recorrido';
 const v3 = (a: [number, number, number]) => new THREE.Vector3(a[0], a[1], a[2]);
 const ss = (t: number) => t * t * (3 - 2 * t);
 
+export interface Shell { estado: Estado; ui: UI; audio: AudioFx; plano: Plano; hub: Hub2D; delegar: (a: AccionesUI) => void }
+
 export class Juego {
   readonly renderer: THREE.WebGLRenderer; readonly scene = new THREE.Scene(); readonly camera = new THREE.PerspectiveCamera(62, 1, 0.1, 420);
-  readonly estado: Estado; readonly audio = new AudioFx(); readonly input: Input; readonly ui: UI; readonly bit: Bitacora;
-  readonly plano: Plano = generarPlano(); readonly col: Colisiones; readonly mundo: Mundo;
+  readonly estado: Estado; readonly audio: AudioFx; readonly input: Input; readonly ui: UI; readonly bit: Bitacora;
+  readonly plano: Plano; readonly col: Colisiones; readonly mundo: Mundo;
   readonly riel = crearRiel(); readonly control: ControlCarrito; readonly carrito = new CarritoMesh();
   readonly prota = new Protagonista(); readonly nodo = new Nodo7();
   private modo: Modo = 'carga';
@@ -40,22 +45,30 @@ export class Juego {
   private energiaTween: { dur: number; t: number } | null = null;
   private puertaAbierta = new Set<string>();
   private camPos = new THREE.Vector3(); private camLook = new THREE.Vector3();
-  private ride = { camara: 'tercera' as 'primera' | 'tercera', modo: 'guiado' as ModoCarrito, ultimaGraf: -1, fin: false };
-  private fpsAcc = 0; private fpsN = 0; private fpsT = 0; private autoBajada = false;
+  private ride = { camara: 'tercera' as 'primera' | 'tercera', modo: 'guiado' as ModoCarrito, ultimaGraf: -1, fin: false, ico: '' };
+  private fpsAcc = 0; private fpsN = 0; private fpsT = 0; private autoBajada = 0;
   private tactil = false; private listo = false; private ctx!: CtxAsistente;
   private interAct: Interactivo | null = null;
   private rielMesh!: RielMesh;
+  private hub: Hub2D; private nav!: Navegador; private guia!: LineaGuia;
+  /** Mientras es true no se actualiza ni se dibuja el 3D (bitácora, modo 2D, pestaña oculta, contexto perdido). */
+  private pausa3D = false; private oculta = false; private perdido = false; private hubAbierto = false;
+  private vel = { x: 0, z: 0 }; private coyote = 0; private bufSalto = 0; private seguro = { x: 0, y: 0, z: 22 }; private tSeguro = 0; private tAtasco = 0; private fp = false; private suaveCam = 0;
 
-  constructor(readonly canvas: HTMLCanvasElement) {
-    const store = new SaveStore(browserStorage()); this.estado = new Estado(store);
+  constructor(readonly canvas: HTMLCanvasElement, shell: Shell) {
+    this.estado = shell.estado; this.ui = shell.ui; this.audio = shell.audio; this.plano = shell.plano; this.hub = shell.hub;
     this.tactil = window.matchMedia?.('(pointer: coarse)').matches || navigator.maxTouchPoints > 0; document.body.classList.toggle('tactil', this.tactil);
-    this.renderer = new THREE.WebGLRenderer({ canvas, antialias: this.estado.p.ajustes.calidad !== 'baja', powerPreference: 'high-performance' });
+    // Primera vez en un celular: modo gráfico optimizado por defecto (se puede subir en Configuración)
+    if (this.tactil && !this.estado.p.iniciado && !this.estado.store.load()) this.estado.p.ajustes.calidad = 'baja';
+    this.renderer = new THREE.WebGLRenderer({ canvas, antialias: this.estado.p.ajustes.calidad === 'alta', powerPreference: 'high-performance', failIfMajorPerformanceCaveat: false });
+    if (!this.renderer.getContext()) throw new Error('Sin contexto WebGL');
     this.col = new Colisiones(this.plano.cajas, this.plano.suelos);
-    this.ui = new UI(this.estado, this.plano, {
+    shell.delegar({
       nueva: () => this.nuevaPartida(), continuar: () => this.continuar(), bitacora: (s) => { void this.abrirBitacora(s); }, reanudar: () => this.reanudar(), volverMenu: () => this.volverMenu(),
-      aplicarAjustes: () => this.aplicarAjustes(), leerDoc: (id) => { void A.mostrarDoc(this.ctx, id); }, clic: () => this.audio.clic(), importar: (j) => this.estado.importar(j),
+      aplicarAjustes: () => this.aplicarAjustes(), leerDoc: (id) => { void A.mostrarDoc(this.ctx, id); }, clic: () => { this.audio.clic(); if (this.estado.p.ajustes.vibracion) navigator.vibrate?.(8); }, importar: (j) => this.estado.importar(j),
       reiniciar: () => { this.estado.reiniciar(); this.estado.p.iniciado = false; this.estado.guardar(true); this.ui.menuPrincipal(this.listo); }, guardar: () => { this.estado.guardar(true); return this.estado.guardadoOk === true; },
       nodoNivel: (n) => (AYUDA_NODO[objetivoActual(this.estado).clave] ?? AYUDA_NODO.fin!)[n]!, salirRide: () => this.salirRecorrido(false),
+      modo2d: () => this.abrirHub2D(), guia: () => this.alternarGuia(), camara: () => this.alternarCamaraExplora(),
     });
     const e = this.ui.els;
     this.input = new Input({ joystick: e.joystick!, zonaCamara: e.zonaCamara!, canvas, btnSaltar: e.btnSaltar!, btnCorrer: e.btnCorrer!, btnInteractuar: e.btnInteractuar!, btnAcel: e.bAcel!, btnFreno: e.bFreno! });
@@ -63,6 +76,7 @@ export class Juego {
     this.bit = new Bitacora(this.estado, this.ui.capas, () => this.audio.clic());
     this.mundo = new Mundo(this.plano, this.col, this.scene, this.estado.p.ajustes.calidad === 'baja' ? 2 : 4);
     this.control = new ControlCarrito(this.riel);
+    this.nav = new Navegador(this.plano); this.guia = new LineaGuia(this.nav, this.scene);
     this.scene.add(this.camera);
     this.prota.grupo.visible = false; this.scene.add(this.prota.grupo);
     this.nodo.colocar(3, 1.5, 1.4); this.scene.add(this.nodo.grupo); this.nodo.setEstado('apagado');
@@ -74,16 +88,18 @@ export class Juego {
 
   /* ---------------- Arranque y carga progresiva ---------------- */
   async iniciar(): Promise<void> {
-    const orden = this.mundo.pendientes(); const n = orden.length;
-    const nombres: Record<string, string> = { exterior: 'acceso exterior', vestibulo: 'vestíbulo', atrio: 'atrio central', laboratorio: 'laboratorio', archivo: 'archivo subterráneo', camara: 'cámara hidráulica', mantenimiento: 'mantenimiento', hangar: 'hangar', nucleo: 'núcleo de control' };
-    for (let k = 0; k < 3; k++) { this.ui.cargaProgreso((k + 1) / (n + 1), `Cargando ${nombres[orden[k]!]}`); await new Promise((r) => setTimeout(r, 16)); this.mundo.construirZona(orden[k]!); }
+    try { await this.iniciarInterno(); } catch (e) { console.error(e); throw e; }
+  }
+  private async iniciarInterno(): Promise<void> {
+    // Carga progresiva: solo las zonas del núcleo (exterior, vestíbulo, atrio). Las demás se construyen al acercarse y se liberan al alejarse.
+    const orden = ['exterior', 'vestibulo', 'atrio'], n = orden.length;
+    const nombres: Record<string, string> = { exterior: 'acceso exterior', vestibulo: 'vestíbulo', atrio: 'atrio central' };
+    for (let k = 0; k < n; k++) { this.ui.cargaProgreso((k + 1) / (n + 2), `Cargando ${nombres[orden[k]!]}`); await new Promise((r) => setTimeout(r, 16)); this.mundo.construirZona(orden[k]!); }
+    this.ui.cargaProgreso(0.85, 'Montando el circuito'); await new Promise((r) => setTimeout(r, 16));
     this.rielMesh = new RielMesh(this.riel, this.plano.soportes); this.scene.add(this.rielMesh.grupo);
     this.mundo.mostrar(null); this.aplicarAjustes(); this.sincronizarMundo();
-    this.modo = 'menu'; this.ui.mostrarTactil(false); this.ui.mostrarHud(false); this.carrito.grupo.visible = true; this.actualizarCarrito(0); this.ui.cargaProgreso(0.7, 'Escena lista'); this.ui.ocultarCarga(); this.ui.menuPrincipal(false);
-    this.camPos.set(10, 6, 9); requestAnimationFrame(this.tick);
-    // las demás zonas se construyen en segundo plano mientras se ve el menú (no bloquea la interfaz)
-    for (let k = 3; k < n; k++) { await new Promise((r) => setTimeout(r, 30)); this.mundo.construirZona(orden[k]!); }
-    this.listo = true; this.mundo.setBaliza('x', 'oculto'); this.sincronizarMundo(); if (this.modo === 'menu') this.ui.menuPrincipal(true);
+    this.modo = 'menu'; this.ui.mostrarTactil(false); this.ui.mostrarHud(false); this.carrito.grupo.visible = true; this.actualizarCarrito(0); this.ui.cargaProgreso(1, 'Escena lista'); this.ui.ocultarCarga();
+    this.camPos.set(10, 6, 9); this.listo = true; this.ui.menuPrincipal(true); this.last = performance.now(); requestAnimationFrame(this.tick);
   }
 
   private bindUI(): void {
@@ -92,7 +108,13 @@ export class Juego {
     e.rPausa!.onclick = () => { this.control.pausa = !this.control.pausa; this.audio.clic(); };
     e.rCam!.onclick = () => this.cambiarCamara(); e.rRep!.onclick = () => this.iniciarRecorrido(this.ride.modo); e.rSalir!.onclick = () => this.salirRecorrido(false);
     e.bNodo!.onclick = () => { this.audio.clic(); this.ui.panelNodo(objetivoActual(this.estado).clave); this.nodo.proyectar('Ayuda disponible\n(en silencio)'); };
-    document.addEventListener('pointerdown', () => { if (this.audio.estado !== 'activo') void this.audio.activar().then(() => this.audio.ajustes(this.estado.p.ajustes.musica, this.estado.p.ajustes.efectos)); }, { passive: true });
+    // Cinemáticas: saltar con Esc / Enter / Espacio
+    window.addEventListener('keydown', (ev) => { if (this.modo === 'cine' && (ev.code === 'Escape' || ev.code === 'Enter' || ev.code === 'Space')) { ev.preventDefault(); this.omitirEscena(); } if (this.modo === 'explorar' && ev.code === 'KeyG' && !ev.repeat) this.alternarGuia(); });
+    // Pestaña oculta o contexto WebGL perdido: no se renderiza ni se actualiza (ahorra batería y evita pantallas negras)
+    document.addEventListener('visibilitychange', () => { this.oculta = document.hidden; this.audio.suspender(this.oculta); if (!this.oculta) this.last = performance.now(); });
+    this.canvas.addEventListener('webglcontextlost', (ev) => { ev.preventDefault(); this.perdido = true; this.ui.toast('Se perdió el contexto gráfico. Intentando recuperarlo…', 6000); });
+    this.canvas.addEventListener('webglcontextrestored', () => { this.perdido = false; this.last = performance.now(); this.resize(); this.ui.toast('Gráficos recuperados.', 2500); });
+    document.addEventListener('pointerdown', () => { if (this.audio.estado !== 'activo') void this.audio.activar().then(() => this.audio.ajustes(this.estado.p.ajustes.musica, this.estado.p.ajustes.efectos, this.estado.p.ajustes.volumen)); }, { passive: true });
   }
 
   private resize(): void {
@@ -101,8 +123,11 @@ export class Juego {
 
   aplicarAjustes(): void {
     const aj = this.estado.p.ajustes, dpr = window.devicePixelRatio || 1;
-    this.renderer.setPixelRatio(aj.calidad === 'baja' ? Math.min(dpr, 1) * 0.8 : aj.calidad === 'media' ? Math.min(dpr, 1.5) : Math.min(dpr, 2));
-    this.resize(); this.mundo.setCalidad(aj.calidad); this.ui.aplicarAjustesVisuales(aj); this.audio.ajustes(aj.musica, aj.efectos);
+    // Presupuesto de píxeles: limita la resolución de render en pantallas de alta densidad (celulares)
+    const tope = aj.calidad === 'baja' ? 0.9e6 : aj.calidad === 'media' ? 1.6e6 : 3.2e6, area = window.innerWidth * window.innerHeight;
+    const maxDpr = aj.calidad === 'baja' ? 1 : aj.calidad === 'media' ? 1.5 : 2;
+    this.renderer.setPixelRatio(Math.max(0.5, Math.min(dpr, maxDpr, Math.sqrt(tope / Math.max(1, area)))));
+    this.resize(); this.mundo.setCalidad(aj.calidad); this.ui.aplicarAjustesVisuales(aj); this.audio.ajustes(aj.musica, aj.efectos, aj.volumen); this.guia.fijarActiva(aj.guiaNavegacion);
     this.ride.camara = aj.camaraPrimeraPersona ? 'primera' : this.ride.camara; this.estado.guardar();
   }
 
@@ -121,6 +146,7 @@ export class Juego {
     const o = objetivoActual(e); const z = this.plano.zonas.find((q) => q.id === o.zona);
     this.ui.setObjetivo(o.texto, z ? `${z.codigo} · ${z.nombre}` : '');
     this.actualizarBalizas(o.objetivoId);
+    const it = this.plano.interactivos.find((i) => i.id === o.objetivoId); this.guia.fijarDestino(it && !e.flag('epilogo') ? { x: it.x, y: it.y, z: it.z } : null);
   }
 
   private estadoBaliza(it: Interactivo, objetivoId: string): EstadoBaliza {
@@ -141,6 +167,21 @@ export class Juego {
   private actualizarBalizas(objetivoId: string): void { for (const it of this.plano.interactivos) this.mundo.setBaliza(it.id, this.estadoBaliza(it, objetivoId)); }
 
   /* ---------------- Flujo de partida ---------------- */
+  private alternarGuia(): void {
+    const aj = this.estado.p.ajustes; aj.guiaNavegacion = !aj.guiaNavegacion; this.guia.fijarActiva(aj.guiaNavegacion); this.ui.aplicarAjustesVisuales(aj); this.estado.guardar();
+    this.ui.toast(aj.guiaNavegacion ? 'Línea guía activada: sigue las flechas doradas.' : 'Línea guía desactivada.', 2200);
+  }
+  private alternarCamaraExplora(): void {
+    if (this.modo === 'recorrido') { this.cambiarCamara(); return; } if (this.modo !== 'explorar') return;
+    this.fp = !this.fp; this.prota.grupo.visible = !this.fp; this.ui.toast(this.fp ? 'Cámara en primera persona' : 'Cámara en tercera persona', 1600);
+  }
+  /** Modo 2D: pausa por completo el 3D y muestra el centro de actividades. */
+  private abrirHub2D(): void {
+    this.hubAbierto = true; this.pausa3D = true;
+    this.hub.abrir({ volver: () => { this.hubAbierto = false; this.pausa3D = false; this.last = performance.now(); this.sincronizarMundo(); this.ui.menuPrincipal(this.listo); } });
+    this.ui.els.menu!.hidden = true;
+  }
+
   private async nuevaPartida(): Promise<void> {
     this.estado.reiniciar(); this.estado.p.iniciado = true; this.puertaAbierta.clear(); this.col.abiertas.clear();
     this.pos = { x: 0, y: 0, z: 50 }; this.yaw = Math.PI; this.camYaw = 0; this.prota.grupo.visible = false;
@@ -175,7 +216,9 @@ export class Juego {
   private reanudar(): void { if (this.modo === 'panel') { this.modo = 'explorar'; this.input.activo = true; this.input.limpiarPulsos(); } }
   async abrirBitacora(s?: string): Promise<void> {
     const antes = this.modo; if (antes === 'explorar') { this.modo = 'panel'; this.input.activo = false; }
-    await this.bit.abrir(s);
+    // La bitácora cubre toda la pantalla: se detienen el render y las actualizaciones 3D mientras se consulta
+    const previa = this.pausa3D; this.pausa3D = true;
+    try { await this.bit.abrir(s); } finally { this.pausa3D = previa; this.last = performance.now(); }
     if (antes === 'explorar' && this.modo === 'panel') { this.modo = 'explorar'; this.input.activo = true; this.input.limpiarPulsos(); }
   }
   private pausar(): void { if (this.modo !== 'explorar') return; this.modo = 'panel'; this.input.activo = false; this.ui.pausa(); }
@@ -239,40 +282,57 @@ export class Juego {
     const aj = this.estado.p.ajustes, cm = inp.consumirCamara();
     this.camYaw += cm.yaw * aj.sensCamara; this.camPitch = Math.max(-0.35, Math.min(1.1, this.camPitch + cm.pitch * aj.sensCamara));
     const activo = this.modo === 'explorar';
-    // movimiento
-    const mx = activo ? inp.moveX : 0, my = activo ? inp.moveY : 0, mag = Math.min(1, Math.hypot(mx, my));
+    // ---- movimiento: curva de respuesta del joystick, aceleración suave y subpasos de colisión ----
+    const rawX = activo ? inp.moveX : 0, rawY = activo ? inp.moveY : 0, raw = Math.hypot(rawX, rawY);
+    const zm = 0.12, cur = raw < zm ? 0 : Math.min(1, Math.pow((raw - zm) / (1 - zm), 1.3) * aj.sensJoystick);
+    const mx = raw > 0 ? (rawX / raw) * cur : 0, my = raw > 0 ? (rawY / raw) * cur : 0, mag = cur;
     const fx = -Math.sin(this.camYaw), fz = -Math.cos(this.camYaw), rx = Math.cos(this.camYaw), rz = -Math.sin(this.camYaw);
     const dx = fx * my + rx * mx, dz = fz * my + rz * mx; const dl = Math.hypot(dx, dz);
-    const vel = (inp.correr ? 5.6 : 3.0) * mag * (aj.sensJoystick > 0 ? 1 : 1);
-    if (dl > 0.01 && mag > 0.05) {
-      this.col.mover(this.pos, (dx / dl) * vel * dt, (dz / dl) * vel * dt, 0.34);
-      const objetivo = Math.atan2(dx, dz); let d = objetivo - this.yaw; d = Math.atan2(Math.sin(d), Math.cos(d)); this.yaw += d * Math.min(1, dt * 11);
-    }
-    // gravedad y suelo
+    const vMax = inp.correr && mag > 0.5 ? 4.8 : 2.5;
+    const tx = dl > 0.01 ? (dx / dl) * vMax * mag : 0, tz = dl > 0.01 ? (dz / dl) * vMax * mag : 0;
+    const k = 1 - Math.exp(-(mag > 0.05 ? 12 : 16) * dt); this.vel.x += (tx - this.vel.x) * k; this.vel.z += (tz - this.vel.z) * k;
+    let vh = Math.hypot(this.vel.x, this.vel.z);
+    if (vh > 0.02) {
+      const pasos = Math.max(1, Math.ceil((vh * dt) / 0.12)), sx = (this.vel.x * dt) / pasos, sz = (this.vel.z * dt) / pasos; const x0 = this.pos.x, z0 = this.pos.z;
+      for (let i = 0; i < pasos; i++) this.col.mover(this.pos, sx, sz, 0.34);
+      // si la colisión frenó el avance, la velocidad real baja (evita animar «caminando contra la pared»)
+      const real = Math.hypot(this.pos.x - x0, this.pos.z - z0) / Math.max(dt, 1e-4); if (real < vh * 0.5) { this.vel.x *= 0.6; this.vel.z *= 0.6; } vh = Math.min(vh, real + 0.001);
+      const objetivo = this.fp ? this.camYaw + Math.PI : Math.atan2(this.vel.x, this.vel.z); let d = objetivo - this.yaw; d = Math.atan2(Math.sin(d), Math.cos(d)); this.yaw += d * Math.min(1, dt * (this.fp ? 20 : 11));
+    } else if (this.fp) { this.yaw = this.camYaw + Math.PI; }
+    // ---- gravedad, suelo, salto con tolerancia (coyote) y buffer ----
+    this.bufSalto = Math.max(0, this.bufSalto - dt); this.coyote = Math.max(0, this.coyote - dt);
+    if (activo && inp.consumirSalto()) this.bufSalto = 0.14;
     if (this.suelo) {
+      this.coyote = 0.11;
       const g = this.col.suelo(this.pos.x, this.pos.z, this.pos.y, 0.6);
-      if (g === null || this.pos.y - g > 0.62) { this.suelo = false; this.vy = 0; } else this.pos.y = g;
-      if (this.suelo && activo && inp.consumirSalto()) { this.vy = 6.4; this.suelo = false; this.audio.salto(); }
+      if (g === null || this.pos.y - g > 0.62) { this.suelo = false; this.vy = 0; } else { this.pos.y += (g - this.pos.y) * Math.min(1, dt * 30); if (Math.abs(g - this.pos.y) < 0.004) this.pos.y = g; }
     } else {
       this.vy -= 19 * dt; this.pos.y += this.vy * dt; this.tAire += dt;
       const g = this.col.suelo(this.pos.x, this.pos.z, this.pos.y - this.vy * dt + 0.02, 0.02);
       if (g !== null && this.pos.y <= g && this.vy <= 0) { this.pos.y = g; this.suelo = true; if (this.tAire > 0.35) { this.aterrizando = 0.34; this.audio.paso(); } this.tAire = 0; this.vy = 0; }
-      if (this.pos.y < -12) { const r = this.plano.spawn; this.ponerProta(0, 0, 14, Math.PI); void r; }
+      else if (g === null && this.vy > 0) { /* ascenso libre */ }
     }
+    if (activo && this.bufSalto > 0 && this.coyote > 0 && this.vy <= 0.01) { this.vy = 6.4; this.suelo = false; this.coyote = 0; this.bufSalto = 0; this.audio.salto(); }
+    // punto seguro (último suelo estable, fuera del ascensor) y rescate si cae al vacío o queda atrapado
+    this.tSeguro -= dt; if (this.tSeguro <= 0 && this.suelo && this.modo === 'explorar' && !this.col.bloquea(this.pos.x, this.pos.z, 0.5, this.pos.y)) { this.tSeguro = 0.5; if (this.col.suelo(this.pos.x, this.pos.z, this.pos.y + 0.1, 0.1) !== null && Math.hypot(this.pos.x + 10.5, this.pos.z - 4.5) > 2.2) this.seguro = { x: this.pos.x, y: this.pos.y, z: this.pos.z }; }
+    if (this.pos.y < -12 || (this.pos.y < this.seguro.y - 7 && !this.suelo)) { this.ponerProta(this.seguro.x, this.seguro.y, this.seguro.z, this.yaw); this.ui.toast('Volviste al último punto seguro.', 2500); }
+    this.tAtasco -= dt; if (this.tAtasco <= 0 && this.modo === 'explorar') { this.tAtasco = 0.4; if (this.col.bloquea(this.pos.x, this.pos.z, 0.3, this.pos.y)) this.desatascar(); }
     if (this.suelo) this.tAire = 0;
-    // animación
+    // ---- animación: la cadencia sigue la velocidad REAL del suelo (sin deslizamiento de pies) ----
     const p = this.prota; p.grupo.position.set(this.pos.x, this.pos.y, this.pos.z); p.grupo.rotation.y = this.yaw;
     this.aterrizando = Math.max(0, this.aterrizando - dt);
     if (this.modo === 'explorar' || this.modo === 'panel') {
-      if (!this.suelo) p.reproducir(this.vy > 0.5 ? 'jump' : 'fall', 0.12);
+      const correr = vh > 3.3;
+      if (!this.suelo && this.tAire > 0.08) p.reproducir(this.vy > 0.5 ? 'jump' : 'fall', 0.12);
       else if (this.aterrizando > 0) p.reproducir('land', 0.08);
       else if (this.panelAnim) p.reproducir(this.panelAnim, 0.2);
-      else if (mag > 0.08) { p.reproducir(inp.correr ? 'run' : 'walk', 0.2); p.velocidadAnim(Math.max(0.6, mag * 1.1)); }
+      else if (vh > 0.3) { p.reproducir(correr ? 'run' : 'walk', 0.2); p.velocidadAnim(Math.max(0.45, Math.min(1.7, vh / (correr ? 4.6 : 1.75)))); }
       else p.reproducir('idle', 0.25);
     }
     p.actualizar(dt);
-    if (this.suelo && mag > 0.15) { this.tPaso -= dt; if (this.tPaso <= 0) { this.audio.paso(); this.tPaso = inp.correr ? 0.28 : 0.46; } }
-    this.camaraTercera(dt);
+    if (this.suelo && vh > 0.5) { this.tPaso -= dt; if (this.tPaso <= 0) { this.audio.paso(); this.tPaso = Math.max(0.2, 0.62 / Math.max(0.6, vh / 1.75)) * (vh > 3.3 ? 0.55 : 1); } }
+    if (activo && inp.pulso('camara')) this.alternarCamaraExplora();
+    if (this.fp) this.camaraPrimera(dt); else this.camaraTercera(dt);
     // NODO-7 (opcional): solo sigue al jugador si el asistente está activado
     const sigue = this.estado.p.ajustes.nodoAyuda && this.estado.flag('nodoIntro');
     const objN = sigue ? new THREE.Vector3(this.pos.x - Math.cos(this.yaw) * 1.1 - Math.sin(this.yaw) * 0.6, this.pos.y + 1.7, this.pos.z + Math.sin(this.yaw) * 1.1 - Math.cos(this.yaw) * 0.6) : null;
@@ -294,19 +354,40 @@ export class Juego {
   private panelAnim: string | null = null;
   private objetivoMapa(): { x: number; y: number; z: number; texto: string } | undefined { const o = objetivoActual(this.estado); const it = this.plano.interactivos.find((i) => i.id === o.objetivoId); return it ? { x: it.x, y: it.y, z: it.z, texto: o.texto } : undefined; }
 
+  private camaraPrimera(dt: number): void {
+    const head = new THREE.Vector3(this.pos.x - Math.sin(this.camYaw) * 0.0, this.pos.y + 1.62, this.pos.z);
+    const p = Math.max(-0.5, Math.min(1.0, this.camPitch - 0.28)), cp = Math.cos(p);
+    this.camPos.lerp(head, 1 - Math.exp(-40 * dt)); this.camera.position.copy(this.camPos);
+    this.camera.lookAt(this.camPos.x - Math.sin(this.camYaw) * cp, this.camPos.y - Math.sin(p), this.camPos.z - Math.cos(this.camYaw) * cp);
+    this.prota.grupo.visible = false;
+  }
+  /** Saca al personaje de una colisión (puerta que se cierra, esquina) hacia el punto libre más cercano. */
+  private desatascar(): void {
+    for (let r = 0.3; r <= 2.4; r += 0.3) for (let a = 0; a < 16; a++) {
+      const x = this.pos.x + Math.cos((a / 16) * Math.PI * 2) * r, z = this.pos.z + Math.sin((a / 16) * Math.PI * 2) * r;
+      if (!this.col.bloquea(x, z, 0.34, this.pos.y) && this.col.suelo(x, z, this.pos.y, 0.5) !== null) { this.pos.x = x; this.pos.z = z; return; }
+    }
+    this.ponerProta(this.seguro.x, this.seguro.y, this.seguro.z, this.yaw);
+  }
+
   private camaraTercera(dt: number): void {
     const dist = 4.1, head = new THREE.Vector3(this.pos.x, this.pos.y + 1.55, this.pos.z);
     const cp = Math.cos(this.camPitch), des = new THREE.Vector3(head.x + Math.sin(this.camYaw) * cp * dist, head.y + Math.sin(this.camPitch) * dist, head.z + Math.cos(this.camYaw) * cp * dist);
     const t = this.col.rayo(head.x, head.y, head.z, des.x, des.y, des.z);
-    if (t < 1) { const f = Math.max(0.12, t - 0.06); des.lerpVectors(head, des, f); }
-    this.camPos.lerp(des, 1 - Math.exp(-14 * dt)); if (this.camPos.distanceTo(des) > 6) this.camPos.copy(des);
+    if (t < 1) { const f = Math.max(0.22, t - 0.08); des.lerpVectors(head, des, f); }
+    des.y = Math.max(des.y, this.pos.y + 0.5);
+    // hacia adentro (choque con pared) se ajusta al instante; hacia afuera, con suavidad: la cámara nunca atraviesa muros
+    if (head.distanceTo(des) < head.distanceTo(this.camPos)) this.camPos.lerp(des, 1 - Math.exp(-40 * dt)); else this.camPos.lerp(des, 1 - Math.exp(-8 * dt));
+    if (this.camPos.distanceTo(des) > 6) this.camPos.copy(des);
     this.camera.position.copy(this.camPos); this.camLook.lerp(head, 1 - Math.exp(-16 * dt)); this.camera.lookAt(this.camLook);
+    this.prota.grupo.visible = this.modo !== 'recorrido' && this.camPos.distanceTo(head) > 0.9;
   }
 
   private actualizarZona(): void {
     const z = zonaDe(this.plano, this.pos.x, this.pos.y + 0.3, this.pos.z), id = z?.id ?? this.zonaId;
     if (id !== this.zonaId) {
-      this.zonaId = id; this.mundo.mostrar(id); this.audio.setZona(id);
+      const prev = this.zonaId; this.zonaId = id; this.mundo.mostrar(id); this.audio.setZona(id);
+      if (prev && this.modo === 'explorar' && !this.estado.p.ajustes.movReducido) { this.ui.fundido(0.5, 120); setTimeout(() => { if (this.modo === 'explorar') this.ui.fundido(0, 420); }, 140); }
       const zz = this.plano.zonas.find((q) => q.id === id); if (zz && this.modo === 'explorar') this.ui.setZonaEtq(`${zz.codigo} · ${zz.nombre}`);
       if (id === 'atrio' && this.estado.flag('intro') && !this.estado.flag('nodoIntro') && this.modo === 'explorar') void this.escenaNodo();
     }
@@ -466,7 +547,7 @@ export class Juego {
     this.carrito.grupo.visible = true; this.carrito.grupo.add(this.prota.grupo); this.prota.grupo.position.set(0, 0.22, -0.16); this.prota.grupo.rotation.set(0, 0, 0); this.prota.grupo.visible = true;
     this.prota.reproducir('sit', 0.1); setTimeout(() => { if (this.modo === 'recorrido') this.prota.reproducir('drive', 0.3); }, 650);
     this.ui.mostrarHud(false); this.ui.mostrarTactil(false); this.ui.mostrarRide(true); this.ui.els.rManual!.style.display = modo === 'manual' ? '' : 'none'; this.ui.els.rRep!.style.display = 'none';
-    this.ui.els.rPausa!.textContent = '⏸'; this.mundo.mostrar('atrio'); this.mundo.zonas.get('hangar')!.visible = true; this.mundo.zonas.get('nucleo')!.visible = true;
+    this.ui.els.rPausa!.textContent = '⏸'; this.ride.ico = '⏸'; this.mundo.mostrar('atrio', ['hangar', 'nucleo']);
     this.actualizarCarrito(0); this.camPos.copy(this.camera.position);
     this.ui.toast(modo === 'guiado' ? 'Recorrido guiado: puedes pausar y cambiar de cámara (C) sin reiniciar.' : 'Modo manual: acelera (W/▲) y frena (S/■).', 4500);
   }
@@ -500,7 +581,7 @@ export class Juego {
     this.ui.els.rEstado!.textContent = this.control.fin ? '■ Llegada' : this.control.pausa ? '⏸ Pausa' : this.ride.modo === 'guiado' ? '▶ Guiado' : '▶ Manual';
     this.ui.els.rLect!.innerHTML = reg ? `<b class="tag reg">● REGISTRADO</b> ${dia}: ${formatear(DATASET_DISENO.registros[Math.round(m.t)]!.nivel)} m` : `<b class="tag est">◌ ESTIMADO</b> ≈ ${formatear(nivel)} m · entre ${DATASET_DISENO.registros[Math.floor(m.t)]!.dia.slice(0, 3)} y ${DATASET_DISENO.registros[Math.min(6, Math.floor(m.t) + 1)]!.dia.slice(0, 3)}`;
     const g = Math.floor(m.t * 8); if (g !== this.ride.ultimaGraf) { this.ride.ultimaGraf = g; this.ui.els.rGraf!.innerHTML = svgGrafica({ ds: DATASET_DISENO, posicion: m.t, curva: true, compacta: true, w: 250, h: 130, yMin: 2, yMax: 4, titulo: 'Posición en la gráfica' }); }
-    this.ui.els.rPausa!.textContent = this.control.pausa ? '▶' : '⏸';
+    const ic = this.control.pausa ? '▶' : '⏸'; if (this.ride.ico !== ic) { this.ride.ico = ic; this.ui.els.rPausa!.textContent = ic; }
     if (this.control.fin && !this.ride.fin) this.llegada();
   }
   private async llegada(): Promise<void> {
@@ -544,7 +625,10 @@ export class Juego {
   private last = performance.now();
   private tick = (now: number): void => {
     requestAnimationFrame(this.tick);
-    const dt = Math.min(0.05, (now - this.last) / 1000); this.last = now; this.t += dt;
+    const dt = Math.min(0.05, (now - this.last) / 1000); this.last = now;
+    // Sin render ni actualizaciones 3D: pestaña oculta, contexto perdido, modo 2D o bitácora abierta
+    if (this.oculta || this.perdido || this.pausa3D || this.hubAbierto) return;
+    this.t += dt;
     try {
       switch (this.modo) {
         case 'menu': this.actualizarMenu(dt); break;
@@ -555,6 +639,7 @@ export class Juego {
       const foco = this.modo === 'recorrido' ? this.carrito.grupo.position : this.modo === 'cine' || this.modo === 'menu' ? this.camera.position : new THREE.Vector3(this.pos.x, this.pos.y + 1, this.pos.z);
       this.mundo.actualizar(dt, this.t, foco, this.modo === 'menu' || this.modo === 'cine' ? 'atrio' : this.zonaId);
       if (this.modo === 'panel' || this.modo === 'explorar' || this.modo === 'recorrido') this.audio.actualizar(dt);
+      this.guia.actualizar(dt, this.t, { x: this.pos.x, y: this.pos.y, z: this.pos.z }, this.modo === 'explorar', this.estado.p.ajustes.movReducido);
       this.orientacion(); this.medirFps(dt);
     } catch (e) { console.error(e); }
     this.renderer.render(this.scene, this.camera);
@@ -572,6 +657,11 @@ export class Juego {
   private medirFps(dt: number): void {
     if (this.modo !== 'explorar' && this.modo !== 'recorrido') return;
     this.fpsAcc += dt; this.fpsN++; this.fpsT += dt;
-    if (this.fpsT > 8) { const fps = this.fpsN / this.fpsAcc; if (fps < 20 && this.estado.p.ajustes.calidad !== 'baja' && !this.autoBajada) { this.autoBajada = true; this.estado.p.ajustes.calidad = 'baja'; this.aplicarAjustes(); this.ui.toast('Rendimiento bajo: se redujo la calidad gráfica automáticamente (Configuración para cambiarlo).', 6000); } this.fpsAcc = 0; this.fpsN = 0; this.fpsT = 0; }
+    if (this.fpsT > 6) {
+      const fps = this.fpsN / this.fpsAcc, aj = this.estado.p.ajustes;
+      // Objetivo ≈ 30 FPS: si se mide menos de ~26 FPS sostenidos se baja un nivel de calidad (nunca se afirma un FPS no medido)
+      if (fps < 26 && aj.calidad !== 'baja' && this.autoBajada < 2) { this.autoBajada++; aj.calidad = aj.calidad === 'alta' ? 'media' : 'baja'; this.aplicarAjustes(); this.ui.toast(`Rendimiento bajo (${Math.round(fps)} FPS medidos): calidad ${aj.calidad === 'baja' ? 'optimizada' : 'equilibrada'}. Puedes cambiarla en Configuración.`, 6000); }
+      this.fpsAcc = 0; this.fpsN = 0; this.fpsT = 0;
+    }
   }
 }

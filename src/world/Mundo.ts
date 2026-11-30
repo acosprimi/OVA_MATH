@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { pantallaTex, textura } from '../engine/Texturas';
+import { ambientar } from './Ambientacion';
 import type { Caja, Plano, Suelo } from './Plano';
 import type { Colisiones } from './Colisiones';
 import { DATASET_DISENO } from '../coaster/Dataset';
@@ -21,12 +22,13 @@ const MATS: Record<string, MatDef> = {
   terminal: { color: 0x34434a, tex: 'metal' }, panel: { color: 0x4a5a61, tex: 'panel' }, rack: { color: 0x2d3d44, tex: 'panel' },
   tanque: { color: 0x8fdde0, opacity: 0.22 }, reja: { color: 0x33444b, tex: 'metal' }, papel: { color: 0xf0f0e8 },
   luzAmbar: { color: 0xe5a84b, basic: true }, luzTurq: { color: 0x2ab7bd, basic: true }, luzBlanca: { color: 0xf0f0e8, basic: true },
+  cobre: { color: 0xb87a45, tex: 'metal' }, cable: { color: 0x11171a }, verdeLab: { color: 0x2f9a80 }, hazard: { color: 0xe5a84b, tex: 'panel' },
   oscuro: { color: 0x1c262b }, hojas: { color: 0x2f5a44 }, tronco: { color: 0x4a3a2c },
 };
 
 export const TEXEL = 2; // metros por repetición de textura
 
-class Lote {
+export class Lote {
   private m = new Map<string, THREE.BufferGeometry[]>();
   add(mat: string, g: THREE.BufferGeometry): void { (this.m.get(mat) ?? this.m.set(mat, []).get(mat)!).push(g); }
   caja(x0: number, y0: number, z0: number, x1: number, y1: number, z1: number, mat: string): void {
@@ -92,6 +94,12 @@ export class Mundo {
   readonly ascensor = { y: 0, destino: 0, mesh: null as THREE.Group | null };
   private tablero: ReturnType<typeof pantallaTex> | null = null;
   private niveles: THREE.Mesh[] = [];
+  /* Gestión de memoria: las zonas lejanas se descargan (geometrías, materiales propios y texturas) y se reconstruyen si se vuelve a ellas. */
+  private estadoPuerta = new Map<string, [boolean, boolean]>();
+  private ult: { tanques?: number[]; hist?: 'bloqueado' | 'abierto'; histTxt?: [string[], string]; sec?: boolean; tablero?: [boolean[], boolean] } = {};
+  private vistoEn = new Map<string, number>(); private reloj = 0; private tLimp = 0;
+  private animZona = new Map<string, Array<(t: number, dt: number) => void>>();
+  static readonly RESIDENTES = new Set(['atrio', 'vestibulo', 'exterior']);
   private pantSecundaria: ReturnType<typeof pantallaTex> | null = null;
   private pantHistorial: ReturnType<typeof pantallaTex> | null = null;
   private emisoresPorZona = new Map<string, number>();
@@ -258,11 +266,44 @@ export class Mundo {
     }
     for (const s of p.suelos) if (s.zona === id && s.escalera) this.escalera(L, s);
     for (const l of p.losas) if (l.zona === id) g.add(this.losaMesh(l));
-    this.decorar(id, L, g);
+    const a0 = this.anim.length;
+    this.decorar(id, L, g); ambientar(id, L);
+    this.animZona.set(id, this.anim.slice(a0));
     L.construir(g, mk, id);
     g.visible = false;
-    this.zonas.set(id, g); this.grupo.add(g); this.construidas.add(id);
+    this.zonas.set(id, g); this.grupo.add(g); this.construidas.add(id); this.vistoEn.set(id, this.reloj);
+    this.reaplicar(id);
   }
+
+  /** Reaplica el estado dinámico (puertas, tanques, pantallas) a una zona recién (re)construida. */
+  private reaplicar(id: string): void {
+    for (const [pid, e] of this.estadoPuerta) { const p = this.puertas.get(pid); if (p && p.mesh.parent === this.zonas.get(id)) this.setPuerta(pid, e[0], e[1]); }
+    if (id === 'camara' && this.ult.tanques) this.setTanques(this.ult.tanques);
+    if (id === 'nucleo') { if (this.ult.hist) this.historialPantalla(this.ult.hist); if (this.ult.histTxt) this.historialTexto(...this.ult.histTxt); if (this.ult.sec !== undefined) this.pantallaSecundaria(this.ult.sec); }
+    if (id === 'atrio' && this.ult.tablero) this.actualizarTablero(...this.ult.tablero);
+  }
+
+  /** Libera de verdad los recursos de una zona: geometrías, materiales no compartidos y sus texturas (los compartidos se conservan). */
+  descargarZona(id: string): void {
+    const g = this.zonas.get(id); if (!g || Mundo.RESIDENTES.has(id)) return;
+    const compartidos = new Set<THREE.Material>([...this.mats.values(), this.neon, this.ambarMat]);
+    const vistos = new Set<unknown>();
+    this.niveles = this.niveles.filter((n) => n.parent !== g);
+    for (const [pid, p] of [...this.puertas]) if (p.mesh.parent === g) this.puertas.delete(pid);
+    g.traverse((o) => {
+      const m = o as THREE.Mesh; if (!m.isMesh) return;
+      if (!vistos.has(m.geometry)) { vistos.add(m.geometry); m.geometry.dispose(); }
+      for (const mt of Array.isArray(m.material) ? m.material : [m.material]) {
+        if (compartidos.has(mt) || vistos.has(mt)) continue; vistos.add(mt);
+        const mm = mt as THREE.MeshBasicMaterial; mm.map?.dispose(); mt.dispose();
+      }
+    });
+    const fns = new Set(this.animZona.get(id) ?? []); this.anim = this.anim.filter((f) => !fns.has(f)); this.animZona.delete(id);
+    if (id === 'nucleo') { this.pantHistorial = null; this.pantSecundaria = null; }
+    this.grupo.remove(g); this.zonas.delete(id); this.construidas.delete(id); this.vistoEn.delete(id);
+  }
+  /** Cantidad de zonas en memoria (diagnóstico y pruebas). */
+  get zonasCargadas(): string[] { return [...this.zonas.keys()]; }
 
   private losaMesh(l: Plano['losas'][number]): THREE.Mesh {
     const s = new THREE.Shape();
@@ -322,6 +363,7 @@ export class Mundo {
   }
   /** Abre o cierra una puerta (animación); la colisión se gestiona en Colisiones.abiertas. */
   setPuerta(id: string, abierta: boolean, desbloqueada = abierta): void {
+    this.estadoPuerta.set(id, [abierta, desbloqueada]);
     const p = this.puertas.get(id); if (!p) return;
     p.abierta = abierta;
     (p.lampara.material as THREE.MeshBasicMaterial).color.setHex(desbloqueada ? 0x37c28a : 0xd04a3c);
@@ -337,6 +379,7 @@ export class Mundo {
   }
   /** Niveles (0–1) de los cinco depósitos de la cámara hidráulica. */
   setTanques(v: number[]): void {
+    this.ult.tanques = v;
     this.niveles.forEach((a, i) => {
       const f = Math.min(1, Math.max(0.02, v[i] ?? 0)); a.userData.nivel = f;
     });
@@ -508,6 +551,7 @@ export class Mundo {
 
   /** Redibuja el tablero de siete registros según los datos recuperados. */
   actualizarTablero(rec: boolean[], restaurado = false): void {
+    this.ult.tablero = [rec.slice(), restaurado];
     if (!this.tablero) return;
     const R = DATASET_DISENO.registros;
     this.tablero.redibujar((c, w, h) => {
@@ -529,6 +573,7 @@ export class Mundo {
     });
   }
   pantallaSecundaria(visible: boolean): void {
+    this.ult.sec = visible;
     this.pantSecundaria?.redibujar((c, w, h) => {
       c.fillStyle = visible ? '#071a1f' : '#030a0d'; c.fillRect(0, 0, w, h);
       if (!visible) return;
@@ -536,9 +581,11 @@ export class Mundo {
     });
   }
   historialTexto(lineas: string[], color = '#e5a84b'): void {
+    this.ult.histTxt = [lineas, color];
     this.pantHistorial?.redibujar((c, w, h) => { c.fillStyle = '#071a1f'; c.fillRect(0, 0, w, h); c.fillStyle = color; c.font = 'bold 22px monospace'; lineas.forEach((l, i) => c.fillText(l, 22, 52 + i * 40)); });
   }
   historialPantalla(estado: 'bloqueado' | 'abierto'): void {
+    this.ult.hist = estado; this.ult.histTxt = undefined;
     this.pantHistorial?.redibujar((c, w, h) => {
       c.fillStyle = '#071a1f'; c.fillRect(0, 0, w, h);
       c.font = '26px monospace';
@@ -549,11 +596,12 @@ export class Mundo {
 
   /* ---------------- Ciclo ---------------- */
   /** Muestra la zona actual y sus vecinas; el resto se oculta (ahorra dibujo). */
-  mostrar(zonaId: string | null): void {
-    const vis = new Set<string>();
+  mostrar(zonaId: string | null, extra: string[] = []): void {
+    const vis = new Set<string>(extra);
     if (zonaId) { vis.add(zonaId); this.plano.zonas.find((z) => z.id === zonaId)?.vecinas.forEach((v) => vis.add(v)); }
     else ['atrio', 'vestibulo', 'exterior'].forEach((v) => vis.add(v));
-    this.zonas.forEach((g, k) => { g.visible = vis.has(k); });
+    for (const v of vis) this.construirZona(v); // bajo demanda: solo se construye lo que se va a ver
+    this.zonas.forEach((g, k) => { g.visible = vis.has(k); if (vis.has(k)) this.vistoEn.set(k, this.reloj); });
     this.lluviaOn = vis.has('exterior') || vis.has('vestibulo') || zonaId === 'atrio';
     if (this.lluvia) this.lluvia.visible = this.lluviaOn;
   }
@@ -565,6 +613,8 @@ export class Mundo {
   }
 
   actualizar(dt: number, t: number, foco: THREE.Vector3, zonaActual: string | null): void {
+    this.reloj += dt; this.tLimp -= dt;
+    if (this.tLimp <= 0) { this.tLimp = 2; for (const [k, g] of [...this.zonas]) if (!g.visible && this.reloj - (this.vistoEn.get(k) ?? 0) > 12) this.descargarZona(k); }
     for (const f of this.anim) f(t, dt);
     for (const p of this.puertas.values()) {
       const objetivo = p.abierta ? 1 : 0;

@@ -27,3 +27,12 @@ Registra los resultados tal cual, incluso los negativos.
 
 ## Actualización (Fases 2–11)
 Además de la lista anterior, comprobar en el Android real: (1) la exploración horizontal con joystick y cámara táctil, (2) el aviso de orientación en vertical, (3) la bitácora en vertical (una página por pantalla) y la hoja que gira, (4) completar el diagnóstico y el Capítulo 1, (5) el recorrido guiado y manual con ambas cámaras, (6) el FPS aproximado en el atrio y en el recorrido, (7) guardar, cerrar, reabrir y **Exportar/Importar** respaldo. Registrar resultados tal cual, incluso negativos. **Estado: NO PROBADO por quien implementó estas fases.**
+
+## Comprobaciones añadidas en la fase de calidad
+1. Menú: solo Iniciar/Continuar, Contenidos, Configuración, Créditos (y botón de pantalla completa si Chrome lo permite).
+2. Contenidos → Bitácora desde el menú; en vertical debe leerse sin desbordar. Con la bitácora abierta, el 3D debe estar pausado (el teléfono debería enfriarse).
+3. Primera vez: la calidad arranca en «Optimizada». Anota los FPS que mida Chrome (no se han medido en este desarrollo); si aparece el aviso de rendimiento bajo, anótalo.
+4. Línea guía: chevrones dorados hacia el objetivo; botón de ruta del HUD (o G) la apaga/enciende.
+5. Joystick (zona muerta y precisión), cámara táctil independiente, modo zurdo, tamaño de botones.
+6. Modo 2D (Contenidos → Modo 2D): completar diagnóstico y capítulos 1–6 sin entrar al 3D; el progreso debe verse luego en el 3D.
+7. Forzar fallo: desactivar la aceleración por hardware → debe aparecer el modo 2D en vez de una pantalla negra.

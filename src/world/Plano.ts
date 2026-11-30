@@ -268,6 +268,56 @@ export function generarPlano(): Plano {
   }
   for (const s of soportes) { zona(s.x > 15 ? 'hangar' : 'atrio'); cil(s.x, s.z, s.y0, s.y1, 0.17, 'metal', true); }
 
+  // ---------- Ambientación con volumen (Fase visual): equipos y mobiliario pegados a los muros ----------
+  // Solo se coloca una pieza si no solapa nada existente, no tapa una puerta ni un interactivo y no toca una rampa/escalera.
+  {
+    const MUROS = new Set(['pared', 'metalPared', 'fachada', 'hormigon', 'baranda', 'vidrio']);
+    const libre = (x0: number, z0: number, x1: number, z1: number, y0: number, y1: number): boolean => {
+      for (const c of cajas) { const m = MUROS.has(c.mat) ? 0 : 0.5; if (c.col && x0 - m < c.x1 && x1 + m > c.x0 && z0 - m < c.z1 && z1 + m > c.z0 && y0 < c.y1 && y1 > c.y0) return false; }
+      for (const i of interactivos) if (Math.abs(i.y - y0) < 2.6 && Math.hypot(Math.max(x0 - i.x, 0, i.x - x1), Math.max(z0 - i.z, 0, i.z - z1)) < 2.0) return false;
+      for (const d of puertas) if (Math.abs(d.y - y0) < 2.6 && Math.hypot(Math.max(x0 - d.x, 0, d.x - x1), Math.max(z0 - d.z, 0, d.z - z1)) < 2.6) return false;
+      for (const q of suelos) if (q.ya !== q.yb && x0 - 0.8 < q.x1 && x1 + 0.8 > q.x0 && z0 - 0.8 < q.z1 && z1 + 0.8 > q.z0) return false;
+      for (const q of suelos) if (q.huecos.some((h) => x0 - 0.8 < h[2] && x1 + 0.8 > h[0] && z0 - 0.8 < h[3] && z1 + 0.8 > h[1])) return false;
+      return true;
+    };
+    const CICLO = [['rack', 2.2], ['terminal', 1.3], ['estanteria', 2.0], ['panel', 1.7], ['metal', 1.1], ['archivador', 1.6]] as const;
+    /** Fila de equipos pegada a un muro. lado: 'n' (z mínima), 's' (z máxima), 'o' (x mínima), 'e' (x máxima). */
+    const fila = (zn: string, lado: 'n' | 's' | 'o' | 'e', x0: number, z0: number, x1: number, z1: number, y0: number, prof: number, paso: number, largo: number, ciclo: ReadonlyArray<readonly [string, number]> = CICLO, sem = 0) => {
+      zona(zn); let k = sem;
+      const horiz = lado === 'n' || lado === 's', a0 = horiz ? x0 : z0, a1 = horiz ? x1 : z1;
+      for (let a = a0 + largo / 2; a <= a1 - largo / 2 + 1e-6; a += paso, k++) {
+        const [mat, h] = ciclo[k % ciclo.length]!; const alto = h + ((k * 7) % 3) * 0.1;
+        let bx0: number, bz0: number, bx1: number, bz1: number;
+        if (lado === 'n') { bx0 = a - largo / 2; bx1 = a + largo / 2; bz0 = z0; bz1 = z0 + prof; }
+        else if (lado === 's') { bx0 = a - largo / 2; bx1 = a + largo / 2; bz1 = z0; bz0 = z0 - prof; }
+        else if (lado === 'o') { bz0 = a - largo / 2; bz1 = a + largo / 2; bx0 = x0; bx1 = x0 + prof; }
+        else { bz0 = a - largo / 2; bz1 = a + largo / 2; bx1 = x0; bx0 = x0 - prof; }
+        if (libre(bx0, bz0, bx1, bz1, y0, y0 + alto)) caja(bx0, y0, bz0, bx1, y0 + alto, bz1, mat, true);
+      }
+    };
+    // Laboratorio (LB-02): armarios y equipos de calibración
+    fila('laboratorio', 'n', -9.5, -26.75, 9.5, 0, 0, 0.7, 2.3, 1.6, [['estanteria', 2.1], ['terminal', 1.3], ['rack', 2.0], ['mesaTrazado', 0.95]], 1);
+    fila('laboratorio', 'o', -9.75, -25, 0, -14, 0, 0.8, 2.6, 1.6, [['terminal', 1.4], ['rack', 2.2], ['metal', 1.0]], 0);
+    fila('laboratorio', 'e', 9.75, -25, 0, -14, 0, 0.8, 2.6, 1.6, [['rack', 2.2], ['terminal', 1.4], ['metal', 1.0]], 1);
+    // Archivo (AR-01): estanterías y archivadores
+    fila('archivo', 'e', 7.25, -29.4, 0, -16.5, -4, 0.8, 1.9, 1.3, [['archivador', 1.7], ['estanteria', 2.1], ['archivador', 1.4]], 0);
+    fila('archivo', 'o', -10.25, -29.4, 0, -16.5, -4, 0.7, 1.9, 1.3, [['estanteria', 2.2], ['archivador', 1.5]], 1);
+    // Cámara hidráulica (CH-03): bombas y armarios de control
+    fila('camara', 'n', -7.5, -12.75, 9.5, 0, -4, 0.8, 2.4, 1.5, [['metal', 1.3], ['panel', 1.9], ['metalOx', 1.0], ['rack', 2.0]], 0);
+    fila('camara', 'o', -7.75, -11.5, 0, 0, -4, 0.8, 2.4, 1.5, [['panel', 1.8], ['metal', 1.2]], 1);
+    fila('camara', 's', 0.75, -7.5, 8.5, 0, -4, 0.7, 2.4, 1.5, [['panel', 1.8], ['metalOx', 1.0], ['metal', 1.3]], 0);
+    // Mantenimiento (MT-04): racks eléctricos y bancos
+    fila('mantenimiento', 'n', 14.5, -8.75, 27.5, 0, -4, 0.8, 1.7, 1.2, [['rack', 2.2], ['rack', 2.1], ['panel', 1.8]], 0);
+    fila('mantenimiento', 's', 14.5, 0.75, 27, 0, -4, 0.7, 2.2, 1.4, [['metalOx', 1.0], ['terminal', 1.3], ['metal', 1.1]], 1);
+    // Hangar (HG-05): cajas, bidones y máquinas
+    fila('hangar', 'n', 15.5, -9.75, 42.5, 0, 0, 1.2, 3.4, 1.8, [['madera', 1.2], ['metalOx', 1.0], ['madera', 2.1], ['metal', 1.6]], 0);
+    fila('hangar', 's', 15.5, 9.75, 42.5, 0, 0, 1.2, 3.8, 1.8, [['metalOx', 1.0], ['madera', 1.2], ['metal', 1.6], ['madera', 2.1]], 1);
+    // Núcleo (NC-07): servidores
+    fila('nucleo', 'n', -7.5, -26.75, 7.5, 0, 4.5, 0.8, 1.4, 1.1, [['rack', 2.3], ['rack', 2.0], ['terminal', 1.4]], 0);
+    fila('nucleo', 'o', -7.75, -25, 0, -14, 4.5, 0.8, 1.5, 1.1, [['rack', 2.2], ['rack', 2.0]], 1);
+    fila('nucleo', 'e', 7.75, -25, 0, -14, 4.5, 0.8, 1.5, 1.1, [['rack', 2.0], ['rack', 2.2]], 0);
+  }
+
   const zonas: ZonaDef[] = [
     { id: 'exterior', codigo: 'EXT', nombre: 'Acceso exterior', rects: [[-42, 24, 42, 56]], y0: -1, y1: 6, vecinas: ['vestibulo'] },
     { id: 'vestibulo', codigo: 'VS', nombre: 'Vestíbulo', rects: [[-7, 12, 7, 24]], y0: -1, y1: 6, vecinas: ['exterior', 'atrio'] },
